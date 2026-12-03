@@ -1,13 +1,25 @@
 // Offline tests of the right-click layer: `node test/overrides.mjs`.
 // Part 1 checks the menu rows helper and the popup's props mode against a fake app.
-// Part 2 (next) runs overrides/apply.mjs in temporary Herdr homes.
+// Part 2 runs overrides/apply.mjs in temporary Herdr homes only, built from the installed
+// Herdr (read-only) and from Herdr's source tags v0.1.18 and v0.1.20 (HERDR_SRC, a clone of
+// herdrdev/herdr-app; default ~/Documents/projects/herdr-app). No shipped file is committed.
 
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync,
+} from "node:fs";
 import { registerHooks } from "node:module";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { menuEntries } from "../mods/move-tab/move.js";
+import { fnv, layoutFingerprints } from "../overrides/apply.mjs";
 import * as fake from "./fake-app.mjs";
 
 const FAKE = new URL("./fake-app.mjs", import.meta.url).href;
+const REPO = fileURLToPath(new URL("..", import.meta.url));
 
 let passed = 0;
 const failures = [];
@@ -205,5 +217,290 @@ await test("menu adapter gives move-tab items for the right-clicked tab and open
   assert.equal(fake.app.toasts.length, 0, "an unbuilt adapter never warns");
 });
 
-console.log(failures.length ? `FAIL ${failures.length} of ${passed + failures.length}` : `PASS ${passed} tests`);
+// ---- overrides/apply.mjs in temporary homes ----
+
+const APPLY = join(REPO, "overrides/apply.mjs");
+const REAL_HOME = join(homedir(), ".config/herdr-app");
+const SRC = process.env.HERDR_SRC ?? join(homedir(), "Documents/projects/herdr-app");
+const TMP = realpathSync(tmpdir());
+const homes = [];
+const skipped = [];
+
+// Every home this test touches is a fresh folder in the system temp dir, never the real one,
+// and has no app socket, so apply.mjs cannot reach a running Herdr from it.
+function assertTempHome(home) {
+  const real = realpathSync(home);
+  const realApp = existsSync(REAL_HOME) ? realpathSync(REAL_HOME) : null;
+  if (!real.startsWith(TMP + "/") || real === realApp || !homes.includes(home) || existsSync(join(home, "herdr-app.sock"))) {
+    throw new Error(`ABORT: ${home} is not a temp home made by this test`);
+  }
+}
+
+// A herdr-app binary of each version, for `herdr-app check` of that version's code:
+// the installed one, and an update downloaded but not yet restarted into.
+const BINS = {};
+for (const bin of ["herdr-app", "/Applications/Herdr.app.new.noindex/Contents/MacOS/Herdr"]) {
+  try {
+    BINS[execFileSync(bin, ["--version"], { encoding: "utf8" }).trim().split(/\s+/).pop()] ??= bin;
+  } catch {}
+}
+
+function apply(home, version, ...args) {
+  assertTempHome(home);
+  const env = { ...process.env, HERDR_APP_HOME: home, HERDR_APP_BIN: (version && BINS[version]) || "herdr-app" };
+  delete env.HERDR_VERSION;
+  if (version) env.HERDR_VERSION = version;
+  const r = spawnSync(process.execPath, [APPLY, ...args], { env, encoding: "utf8" });
+  return { code: r.status, out: (r.stdout + r.stderr).trim() };
+}
+
+// Content hash of a folder (paths, bytes, empty folders): equal before and after = nothing changed.
+function treeHash(dir, only = null) {
+  const h = createHash("sha256");
+  const visit = (d) => {
+    for (const e of readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const path = join(d, e.name);
+      const rel = relative(dir, path);
+      if (only && !only(rel)) continue;
+      h.update(rel + "\0");
+      if (e.isDirectory()) visit(path);
+      else h.update(readFileSync(path));
+    }
+  };
+  visit(dir);
+  return h.digest("hex");
+}
+
+const modNames = (layoutText) => {
+  const out = new Set();
+  const walk = (n) => {
+    if (Array.isArray(n)) n.forEach(walk);
+    else if (n && typeof n === "object") {
+      if (typeof n.mod === "string") out.add(n.mod);
+      Object.values(n).forEach(walk);
+    }
+  };
+  walk(JSON.parse(layoutText));
+  return [...out];
+};
+
+// A source: the shipped files of `menu` and every mod of the main layout, the main layout,
+// and installed.json entries for them.
+function sourceFromTag(tag) {
+  const git = (...args) => execFileSync("git", ["-C", SRC, ...args], { maxBuffer: 1 << 26 });
+  const layout = git("show", `${tag}:defaults/layouts/main.json`).toString();
+  const files = {};
+  const installed = {};
+  for (const name of new Set(["menu", ...modNames(layout)])) {
+    installed[name] = {};
+    for (const path of git("ls-tree", "-r", "--name-only", tag, `defaults/mods/${name}/`).toString().split("\n").filter(Boolean)) {
+      const file = path.slice(`defaults/mods/${name}/`.length);
+      files[`mods/${name}/${file}`] = git("show", `${tag}:${path}`);
+      installed[name][file] = fnv(files[`mods/${name}/${file}`]);
+    }
+  }
+  const [json, ordered] = layoutFingerprints(layout);
+  // 0.1.18 records "json"; 0.1.20 records both (mods.rs sync_layouts).
+  installed["layout:main"] = tag === "v0.1.18" ? { json } : { json, json_ordered: ordered };
+  return { name: tag, version: tag.slice(1), files, layout, installed };
+}
+
+// The installed Herdr, read-only: its installed.json was written by the app itself, so a build
+// on it also proves this test's FNV and layout fingerprints match Herdr's.
+function sourceFromInstalled() {
+  const all = JSON.parse(readFileSync(join(REAL_HOME, "installed.json"), "utf8"));
+  const layout = readFileSync(join(REAL_HOME, "layouts/main.json"), "utf8");
+  const files = {};
+  const installed = { "layout:main": all["layout:main"] };
+  for (const name of new Set(["menu", ...modNames(layout)])) {
+    if (!all[name]) continue;
+    installed[name] = all[name];
+    for (const file of Object.keys(all[name])) files[`mods/${name}/${file}`] = readFileSync(join(REAL_HOME, "mods", name, file));
+  }
+  const version = execFileSync("herdr-app", ["--version"], { encoding: "utf8" }).trim().split(/\s+/).pop();
+  return { name: "installed", version, files, layout, installed, ownVersion: true };
+}
+
+// Puts a source's shipped files in a home, as Herdr's install (or upgrade) would.
+function install(home, src) {
+  for (const name of Object.keys(src.installed).filter((k) => !k.startsWith("layout:"))) {
+    rmSync(join(home, "mods", name), { recursive: true, force: true });
+  }
+  for (const [path, bytes] of Object.entries(src.files)) {
+    mkdirSync(dirname(join(home, path)), { recursive: true });
+    writeFileSync(join(home, path), bytes);
+  }
+  mkdirSync(join(home, "layouts"), { recursive: true });
+  writeFileSync(join(home, "layouts/main.json"), src.layout);
+  writeFileSync(join(home, "installed.json"), JSON.stringify(src.installed, null, 2) + "\n");
+}
+
+function newHome(src) {
+  const home = mkdtempSync(join(tmpdir(), "zz-move-tab-home-"));
+  homes.push(home);
+  assertTempHome(home);
+  cpSync(join(REPO, "mods/move-tab"), join(home, "mods/move-tab"), { recursive: true });
+  install(home, src);
+  return home;
+}
+
+const tabbarOf = (src) => modNames(src.layout).find((n) => src.files[`mods/${n}/main.js`]?.includes('mod: "menu", kind: "popup", width: 200, props: { tab: "tab"'));
+const shippedOnly = (src) => (rel) => ["installed.json", "layouts", "layouts/main.json", "mods"].includes(rel)
+  || Object.keys(src.installed).some((n) => rel === `mods/${n}` || rel.startsWith(`mods/${n}/`));
+const once = (text, part) => text.split(part).length - 1 === 1;
+
+function buildCases(src) {
+  const version = src.ownVersion ? null : src.version;
+  const tabbar = tabbarOf(src);
+  const clone = `${tabbar}-move-tab`;
+  const read = (home, path) => readFileSync(join(home, path), "utf8");
+
+  return test(`[${src.name}] build, check, rerun, stale toast, remove`, async () => {
+    const home = newHome(src);
+    mkdirSync(join(home, "data", tabbar), { recursive: true });
+    writeFileSync(join(home, "data", tabbar, "store.json"), '{"panels":1}');
+    const shippedBefore = treeHash(home, shippedOnly(src));
+
+    const built = apply(home, version);
+    assert.equal(built.code, 0, built.out);
+    assert.match(built.out, new RegExp(`menu-move-tab, ${clone}, layouts/main-move-tab.json for Herdr ${src.version.replaceAll(".", "\\.")}`));
+    assert.match(built.out, /written$/, "no app on a temp home: no switch");
+
+    const menuJs = read(home, "mods/menu-move-tab/main.js");
+    for (const part of ['import { moveItems, openMove } from "./move-tab-menu.js";', "...moveItems(tg), [\"Close\", \"tab.close\"", 'if (it[1] === "move-tab") openMove(it[2]); else if (it[1] === "worktree")']) {
+      assert.ok(once(menuJs, part), `menu clone has ${part} once`);
+    }
+    assert.ok(menuJs.startsWith(`// Generated by herdr-move-tab (overrides/apply.mjs) from Herdr ${src.version}, mod "menu"`));
+    assert.ok(read(home, "mods/menu-move-tab/move-tab-menu.js").includes(`const STAMP = {"version":"${src.version}"};`));
+    assert.equal(read(home, "mods/menu-move-tab/move.js"), read(REPO, "mods/move-tab/move.js"));
+    assert.deepEqual(JSON.parse(read(home, "mods/menu-move-tab/mod.json")).cloned_from, { name: "menu", version: src.version });
+
+    const barJs = read(home, `mods/${clone}/main.js`);
+    assert.ok(once(barJs, 'mod: "menu-move-tab", kind: "popup", width: 200, props: { tab: "tab"'), "tab bar opens the generated menu");
+    assert.ok(!barJs.includes(`mods/${tabbar}/`), "own asset paths renamed");
+    if (tabbar === "sheet-tabs") assert.ok(barJs.includes("mods/sheet-tabs-move-tab/foot-"), "sheet-tabs asset paths point at the clone");
+
+    const layout = JSON.parse(read(home, "layouts/main-move-tab.json"));
+    assert.deepEqual(layout.cloned_from, { name: "main", version: src.version });
+    const text = JSON.stringify(layout);
+    assert.ok(once(text, `"mod":"${clone}"`), "one node uses the tab-bar clone");
+    delete layout.cloned_from;
+    assert.deepEqual(JSON.parse(JSON.stringify(layout).replace(`"mod":"${clone}"`, `"mod":"${tabbar}"`)), JSON.parse(src.layout), "every other node as shipped");
+    assert.equal(read(home, `data/${clone}/store.json`), '{"panels":1}', "tab-bar store copied");
+    assert.equal(treeHash(home, shippedOnly(src)), shippedBefore, "shipped files unchanged");
+    assert.equal(apply(home, version, "--check").out, `OK ${src.version}`);
+
+    // Rerun with nothing changed: no write at all.
+    const genFiles = ["mods/menu-move-tab", `mods/${clone}`].flatMap((d) => readdirSync(join(home, d)).map((f) => join(home, d, f)));
+    const mtimes = genFiles.map((f) => statSync(f).mtimeMs);
+    const again = apply(home, version);
+    assert.equal(again.code, 0, again.out);
+    assert.match(again.out, /unchanged$/);
+    assert.deepEqual(genFiles.map((f) => statSync(f).mtimeMs), mtimes);
+
+    // The built adapter warns once per running Herdr version that differs from the build.
+    const built_ = await import(`${join(home, "mods/menu-move-tab/move-tab-menu.js")}?${src.name}`);
+    fake.reset({ ...world(), version: "9.9.9" });
+    built_.moveItems({ id: "t1" });
+    built_.moveItems({ id: "t1" });
+    assert.equal(fake.app.toasts.length, 1);
+    assert.match(fake.app.toasts[0].body, new RegExp(`Built for Herdr ${src.version.replaceAll(".", "\\.")}, running 9\\.9\\.9`));
+    fake.reset({ ...world(), version: src.version });
+    built_.moveItems({ id: "t1" });
+    assert.equal(fake.app.toasts.length, 0);
+
+    const removed = apply(home, version, "--remove");
+    assert.equal(removed.code, 0, removed.out);
+    const left = [
+      ...readdirSync(join(home, "mods")), ...readdirSync(join(home, "layouts")), ...readdirSync(join(home, "data")),
+      ...(existsSync(join(home, "layouts/.state")) ? readdirSync(join(home, "layouts/.state")) : []),
+    ].filter((n) => n.includes("move-tab") && n !== "move-tab");
+    assert.deepEqual(left, []);
+    assert.equal(treeHash(home, shippedOnly(src)), shippedBefore, "shipped files unchanged after remove");
+    assert.equal(apply(home, version, "--check").out, "NONE");
+  });
+}
+
+// A failed build changes nothing: the whole home hashes the same before and after.
+function failCases(src) {
+  const version = src.ownVersion ? null : src.version;
+  const tabbar = tabbarOf(src);
+  const closeLine = '["Close", "tab.close", { id: tg.id }],';
+  return Promise.all([
+    test(`[${src.name}] a missing anchor stops the build and changes nothing`, () => {
+      const home = newHome(src);
+      const path = join(home, "mods/menu/main.js");
+      const text = readFileSync(path, "utf8").split("\n").filter((l) => !l.includes(closeLine)).join("\n");
+      writeFileSync(path, text);
+      const installed = JSON.parse(readFileSync(join(home, "installed.json"), "utf8"));
+      installed.menu["main.js"] = fnv(Buffer.from(text));
+      writeFileSync(join(home, "installed.json"), JSON.stringify(installed, null, 2));
+      const before = treeHash(home);
+      const r = apply(home, version);
+      assert.equal(r.code, 1);
+      assert.ok(r.out.includes(`anchor ${JSON.stringify(closeLine)} found 0 times, want 1`), r.out);
+      assert.match(r.out, /nothing changed$/);
+      assert.equal(treeHash(home), before);
+    }),
+    test(`[${src.name}] an edited shipped file stops the build and changes nothing`, () => {
+      const home = newHome(src);
+      writeFileSync(join(home, "mods", tabbar, "main.js"), readFileSync(join(home, "mods", tabbar, "main.js"), "utf8") + " ");
+      const before = treeHash(home);
+      const r = apply(home, version);
+      assert.equal(r.code, 1);
+      assert.ok(r.out.includes(`mods/${tabbar}/main.js is not as installed`), r.out);
+      assert.equal(treeHash(home), before);
+    }),
+  ]);
+}
+
+const sources = [];
+if (existsSync(join(REAL_HOME, "installed.json"))) sources.push(sourceFromInstalled());
+else skipped.push("installed (no Herdr home)");
+for (const tag of ["v0.1.18", "v0.1.20"]) {
+  try {
+    sources.push(sourceFromTag(tag));
+  } catch {
+    skipped.push(`${tag} (no ${tag} in ${SRC})`);
+  }
+}
+
+await test("FNV and layout fingerprints match the installed Herdr's installed.json", () => {
+  const src = sources.find((s) => s.name === "installed");
+  if (!src) return;
+  assert.equal(fnv(src.files["mods/menu/main.js"]), src.installed.menu["main.js"]);
+  assert.ok(layoutFingerprints(src.layout).includes(src.installed["layout:main"].json));
+});
+
+for (const src of sources) {
+  if (!BINS[src.version]) {
+    skipped.push(`${src.name} (no herdr-app ${src.version} binary to check its mods)`);
+    continue;
+  }
+  await buildCases(src);
+  await failCases(src);
+}
+
+const v18 = sources.find((s) => s.name === "v0.1.18");
+const v20 = sources.find((s) => s.name === "v0.1.20");
+if (v18 && v20 && BINS["0.1.18"] && BINS["0.1.20"]) {
+  await test("[upgrade v0.1.18 -> v0.1.20] --check says STALE; a rebuild replaces the tab-bar clone", () => {
+    const home = newHome(v18);
+    assert.equal(apply(home, "0.1.18").code, 0);
+    install(home, v20);
+    const stale = apply(home, "0.1.20", "--check");
+    assert.equal(stale.code, 1);
+    assert.match(stale.out, /^STALE built for Herdr 0\.1\.18/);
+    const rebuilt = apply(home, "0.1.20");
+    assert.equal(rebuilt.code, 0, rebuilt.out);
+    assert.ok(existsSync(join(home, "mods/sheet-tabs-move-tab/main.js")));
+    assert.ok(!existsSync(join(home, "mods/tabs-move-tab")), "the old tab-bar clone is gone");
+    assert.ok(!existsSync(join(home, "data/tabs-move-tab")), "and its store");
+    assert.equal(apply(home, "0.1.20", "--check").out, "OK 0.1.20");
+  });
+}
+
+for (const home of homes) rmSync(home, { recursive: true, force: true });
+if (skipped.length) console.log(`skipped sources: ${skipped.join("; ")}`);
+console.log(failures.length ? `FAIL ${failures.length} of ${passed + failures.length}` : `PASS ${passed} tests, ${skipped.length} skipped sources`);
 process.exitCode = failures.length ? 1 : 0;
