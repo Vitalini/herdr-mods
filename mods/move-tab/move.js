@@ -16,6 +16,9 @@
 
 const WAIT_MS = 5000;
 const POLL_MS = 100;
+// A record touched this recently belongs to a move that is still running (in another popup
+// copy): leave it alone. The longest gap between two touches is one WAIT_MS poll.
+const BUSY_MS = 15000;
 
 const keepCommand = (terminal) => `herdr-app do terminal.keep '${JSON.stringify({ terminal })}'`;
 
@@ -75,7 +78,9 @@ async function until(deps, test) {
 
 async function show(deps, rec) {
   const { terminal } = rec;
+  let error = null;
   for (let attempt = 0; attempt < 2; attempt++) {
+    await touch(deps, rec);
     for (const id of [rec.to_space, rec.from_space]) {
       if (!id || !(await deps.hasSpace(id))) continue;
       try {
@@ -83,51 +88,90 @@ async function show(deps, rec) {
         break;
       } catch {}
     }
-    await deps.run("terminal.keep", { terminal });
+    try {
+      await deps.run("terminal.keep", { terminal });
+    } catch (err) {
+      error = err;
+      continue;
+    }
     const at = await until(deps, () => deps.where(terminal));
     if (at) return at;
   }
-  throw new Error(`Terminal ${terminal} is running but has no pane. Show it with: ${keepCommand(terminal)}`);
+  const why = error ? ` (${error.message ?? error})` : "";
+  throw new Error(`Terminal ${terminal} is running but has no pane${why}. Show it with: ${keepCommand(terminal)}`);
 }
+
+const touch = (deps, rec) => deps.save({ ...rec, at: Date.now() });
+const busy = (rec) => Date.now() - (rec.at ?? 0) < BUSY_MS;
 
 // terminal.keep names the new tab after the terminal; give it its old name back
 // ("" makes an unnamed tab go by its number again).
-async function rename(deps, rec, at) {
+async function restoreNames(deps, rec, at) {
   await deps.run("tab.rename", { id: at.tab, name: rec.tab_named ? rec.tab_name : "" });
   if (rec.pane_name) await deps.run("pane.rename", { pane: at.pane, name: rec.pane_name });
+}
+
+async function land(deps, rec, at) {
+  await restoreNames(deps, rec, at);
   await deps.run("tab.select", { id: at.tab });
   await deps.run("pane.focus", { pane: at.pane });
 }
 
 // Moves `source` (from inspect) to space `target`. A last tab closes its space, so it
-// moves only with closeSource. Returns { moved: true } or { moved: false, reason }.
+// moves only with closeSource. Returns { moved: true } or { moved: false, reason }:
+// "last-tab", "busy" (a record of another move is there; recover() first), "not-parked".
 export async function moveTab(deps, source, target, { closeSource = false } = {}) {
   if (source.last && !closeSource) return { moved: false, reason: "last-tab" };
+  if ((await deps.load())?.terminal) return { moved: false, reason: "busy" };
   const { terminal } = source;
   const rec = {
     terminal, from_space: source.space, to_space: target,
     tab_name: source.tab_name, tab_named: source.tab_named, pane_name: source.pane_name, at: Date.now(),
   };
   await deps.save(rec);
-  await deps.run("terminal.park", { terminal });
-  if (!(await until(deps, async () => !(await deps.where(terminal))))) {
-    return { moved: false, reason: "not-parked" };
-  }
-  await rename(deps, rec, await show(deps, rec));
-  await deps.save(null);
-  return { moved: true };
+  return settle(deps, rec, async () => {
+    await deps.run("terminal.park", { terminal });
+    if (!(await until(deps, async () => !(await deps.where(terminal))))) {
+      return { moved: false, reason: "not-parked" };
+    }
+    await land(deps, rec, await show(deps, rec));
+    await deps.save(null);
+    return { moved: true };
+  });
 }
 
-// Finishes a move that a closed popup or a failed step left behind.
-// Returns null (nothing pending), { status: "shown" | "gone" | "recovered", terminal }.
+// Runs the steps of a move. When they stop short, the record stays for recover() and is
+// marked as no longer running, so the next open repairs it at once.
+async function settle(deps, rec, steps) {
+  try {
+    const r = await steps();
+    if (r.moved === false) await deps.save({ ...rec, at: 0 });
+    return r;
+  } catch (err) {
+    try { await deps.save({ ...rec, at: 0 }); } catch {}
+    throw err;
+  }
+}
+
+// Finishes a move that a closed popup or a failed step left behind. A record that a running
+// move touched in the last BUSY_MS is left alone.
+// Returns null (nothing pending), { status: "busy" | "shown" | "gone" | "recovered", terminal }.
 export async function recover(deps) {
   const rec = await deps.load();
   if (!rec?.terminal) return null;
   const { terminal } = rec;
-  let status = "recovered";
-  if (await deps.where(terminal)) status = "shown";
-  else if (!(await deps.alive(terminal))) status = "gone";
-  else await rename(deps, rec, await show(deps, rec));
-  await deps.save(null);
-  return { status, terminal };
+  if (busy(rec)) return { status: "busy", terminal };
+  return settle(deps, rec, async () => {
+    let status = "recovered";
+    const at = await deps.where(terminal);
+    if (at) {
+      // The move may have landed without its names (a popup closed between keep and rename).
+      // On a tab that never moved this renames it to the name it already has.
+      status = "shown";
+      await restoreNames(deps, rec, at);
+    } else if (!(await deps.alive(terminal))) status = "gone";
+    else await land(deps, rec, await show(deps, rec));
+    await deps.save(null);
+    return { status, terminal };
+  });
 }

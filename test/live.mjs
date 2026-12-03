@@ -126,10 +126,11 @@ async function moveAndCheck(label, terminal, target, expectName, opts) {
   const pid = (await hcGet(terminal)).pid;
   const before = await tick(terminal);
   const r = await moveTab(deps, found.source, target, opts);
+  // Read the selection at once: a click by the app's user later on is not the engine's doing.
+  const st = await status();
   await sleep(1500);
   const after = await tabOf(terminal);
   const t = await spaceOf(target);
-  const st = await status();
   const name = typeof expectName === "function" ? expectName(after) : expectName;
   check(`${label}: moved, same pid, counter goes on`, r.moved && (await hcGet(terminal)).pid === pid && (await tick(terminal)) > before && before > 1, `pid ${pid}`);
   check(`${label}: last tab in target, name "${name}"`, after?.space.id === target && after.index === t.tabs.length && after.tab.name === name, `got "${after?.tab.name}"`);
@@ -184,7 +185,7 @@ async function main() {
     const pid1 = (await hcGet(A.terminal)).pid;
     await guarded("terminal.park", { terminal: A.terminal });
     for (let i = 0; i < 50 && (await deps.where(A.terminal)); i++) await sleep(100);
-    await deps.save({ terminal: A.terminal, from_space: A.space, to_space: B.space, tab_name: `${PREFIX}-1`, tab_named: true, pane_name: `${PREFIX}-pane`, at: Date.now() });
+    await deps.save({ terminal: A.terminal, from_space: A.space, to_space: B.space, tab_name: `${PREFIX}-1`, tab_named: true, pane_name: `${PREFIX}-pane`, at: 0 });
     const r6 = await recover(deps);
     const back = await tabOf(A.terminal);
     check("recovery: shown in target with its names", r6?.status === "recovered" && back?.space.id === B.space && back.tab.name === `${PREFIX}-1` && back.pane.name === `${PREFIX}-pane` && (await hcGet(A.terminal)).pid === pid1, `${r6?.status} ${back?.space.id === B.space} "${back?.tab.name}" "${back?.pane.name}"`);
@@ -196,7 +197,7 @@ async function main() {
     await guarded("space.select", { id: C.space });
     await guarded("terminal.park", { terminal: t2.terminal });
     for (let i = 0; i < 50 && (await deps.where(t2.terminal)); i++) await sleep(100);
-    await deps.save({ terminal: t2.terminal, from_space: B.space, to_space: D.space, tab_name: "2", tab_named: false, pane_name: null, at: Date.now() });
+    await deps.save({ terminal: t2.terminal, from_space: B.space, to_space: D.space, tab_name: "2", tab_named: false, pane_name: null, at: 0 });
     const r7 = await recover(deps);
     const back2 = await tabOf(t2.terminal);
     check("target gone: recovered into source space", r7?.status === "recovered" && back2?.space.id === B.space && back2.tab.name === String(back2.index));
