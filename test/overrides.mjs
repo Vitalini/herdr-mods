@@ -2,7 +2,7 @@
 // Part 1 checks the menu rows helper and the popup's props mode against a fake app.
 // Part 2 runs overrides/apply.mjs in temporary Herdr homes only, built from the installed
 // Herdr (read-only) and from Herdr's source tags v0.1.18 and v0.1.20 (HERDR_SRC, a clone of
-// herdrdev/herdr-app; default ~/Documents/projects/herdr-app). No shipped file is committed.
+// herdrdev/herdr-app; skipped when unset). No shipped file is committed.
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -306,7 +306,7 @@ await test("the move row opens the space list next to it; a space row opens the 
 
 const APPLY = join(REPO, "overrides/apply.mjs");
 const REAL_HOME = join(homedir(), ".config/herdr-app");
-const SRC = process.env.HERDR_SRC ?? join(homedir(), "Documents/projects/herdr-app");
+const SRC = process.env.HERDR_SRC ?? null;
 const TMP = realpathSync(tmpdir());
 const homes = [];
 const skipped = [];
@@ -543,6 +543,10 @@ const sources = [];
 if (existsSync(join(REAL_HOME, "installed.json"))) sources.push(sourceFromInstalled());
 else skipped.push("installed (no Herdr home)");
 for (const tag of ["v0.1.18", "v0.1.20"]) {
+  if (!SRC) {
+    skipped.push(`${tag} (HERDR_SRC not set)`);
+    continue;
+  }
   try {
     sources.push(sourceFromTag(tag));
   } catch {
