@@ -8,12 +8,16 @@ export function reset({ spaces, panes, focused = null, props = null, version = "
   Object.assign(app, {
     spaces, panes, focused, props, version,
     terminals: panes.map((p) => ({ address: p.terminal, state: "live" })),
-    shown: null, sent: [], toasts: [], closed: [], overlays: [], shared: new Map(), seq: 0,
+    shown: null, sent: [], toasts: [], closed: [], overlays: [], shared: new Map(), seq: 0, fail: {},
   });
 }
 
 function command(name, args) {
   app.sent.push([name, args]);
+  if (app.fail[name] > 0) {
+    app.fail[name]--;
+    throw new Error(`${name} failed`);
+  }
   if (name === "terminal.park") {
     const pane = app.panes.find((p) => p.terminal === args.terminal);
     app.panes = app.panes.filter((p) => p !== pane);

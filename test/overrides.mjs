@@ -114,9 +114,11 @@ function world() {
   };
 }
 
-// Opens the popup the way Herdr would and waits for its async work.
-async function open(props) {
-  fake.reset({ ...world(), focused: { space: "s1", tab: "t1" }, props });
+// Opens the popup the way Herdr would and waits for its async work. `again`: keep the fake
+// app as the last open left it (a second copy of the popup).
+async function open(props, again = false) {
+  if (again) fake.app.props = props;
+  else fake.reset({ ...world(), focused: { space: "s1", tab: "t1" }, props });
   const work = [];
   const cx = {
     focus_handle: () => ({ focus() {} }),
@@ -204,6 +206,72 @@ await test("popup opened without an overlay id does not close anything", async (
   await open({ tab: "t4", to: "s1" });
   assert.equal(fake.app.toasts.length, 1);
   assert.deepEqual(fake.app.closed, []);
+});
+
+await test("a picker row click on a last tab asks first; a double click does not move it", async () => {
+  const { view, cx, text } = await open({ tab: "t5", overlay: "o1" });
+  const click = fake.findClick(view.render(cx).node, "Alpha");
+  click(null, cx);
+  click(null, cx);
+  assert.deepEqual(fake.app.sent, []);
+  assert.ok(text().includes("Move and close «Gamma»"));
+});
+
+await test("a tab that became its space's last one since the popup opened asks first", async () => {
+  const { view, cx, text } = await open({ tab: "t1", overlay: "o1" });
+  fake.app.spaces[0].tabs = fake.app.spaces[0].tabs.filter((t) => t.id !== "t2");
+  fake.app.panes = fake.app.panes.filter((p) => p.tab !== "t2");
+  view.enter(cx);
+  assert.deepEqual(fake.app.sent, []);
+  assert.ok(text().includes("«Alpha» has no other tab and will close."));
+});
+
+const PENDING = "move-tab.pending";
+
+await test("a keep that fails once is tried again and the tab lands", async () => {
+  fake.reset({ ...world(), props: null });
+  fake.app.fail["terminal.keep"] = 1;
+  const { settle } = await open({ tab: "t2", to: "s2", overlay: "o1" }, true);
+  await settle();
+  assert.equal(placeOf("term2")?.[0], "Beta");
+  assert.equal(placeOf("term2")[2].name, "two");
+  assert.equal(fake.app.shared.get(PENDING), null);
+  assert.equal(fake.app.toasts.length, 0);
+});
+
+await test("a keep that keeps failing names the terminal and the command; the next open finishes the move", async () => {
+  fake.reset({ ...world(), props: null });
+  fake.app.fail["terminal.keep"] = 2;
+  await open({ tab: "t2", to: "s2", overlay: "o1" }, true);
+  assert.equal(placeOf("term2"), null, "parked");
+  assert.match(fake.app.toasts[0]?.body ?? "", /term2.*herdr-app do terminal\.keep/s);
+  assert.equal(fake.app.shared.get(PENDING)?.at, 0, "the record stays, marked as not running");
+  fake.app.toasts = [];
+  await open({ overlay: "o2" }, true);
+  assert.equal(placeOf("term2")?.[0], "Beta");
+  assert.equal(placeOf("term2")[2].name, "two");
+  assert.equal(fake.app.shared.get(PENDING), null);
+  assert.match(fake.app.toasts[0]?.title ?? "", /Finished an interrupted move/);
+});
+
+await test("a tab that landed without its name gets it back on the next open", async () => {
+  fake.reset({ ...world(), props: null });
+  fake.app.spaces[1].tabs.push({ id: "tx", name: "term2", named: true });
+  fake.app.spaces[0].tabs = fake.app.spaces[0].tabs.filter((t) => t.id !== "t2");
+  fake.app.panes.find((p) => p.terminal === "term2").tab = "tx";
+  fake.app.shared.set(PENDING, { terminal: "term2", from_space: "s1", to_space: "s2", tab_name: "two", tab_named: true, pane_name: null, at: 0 });
+  await open({ overlay: "o1" }, true);
+  assert.equal(placeOf("term2")[2].name, "two");
+  assert.equal(fake.app.shared.get(PENDING), null);
+});
+
+await test("a record of a move still running is left alone, and no second move starts", async () => {
+  fake.reset({ ...world(), props: null });
+  fake.app.shared.set(PENDING, { terminal: "term3", from_space: "s2", to_space: "s1", tab_name: "three", tab_named: true, pane_name: null, at: Date.now() });
+  await open({ tab: "t2", to: "s2", overlay: "o1" }, true);
+  assert.deepEqual(fake.app.sent, []);
+  assert.match(fake.app.toasts[0]?.body ?? "", /term3 has not finished/);
+  assert.equal(fake.app.shared.get(PENDING).terminal, "term3");
 });
 
 // ---- the menu adapter ----
