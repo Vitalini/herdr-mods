@@ -71,13 +71,12 @@ export function layoutFingerprints(text) {
 }
 
 function layoutAsInstalled(text, entry) {
-  const [sorted, ordered] = layoutFingerprints(text);
   if (!entry) return false;
-  if (entry.json_ordered) return entry.json_ordered === (ordered ?? sorted);
+  const [sorted, ordered = sorted] = layoutFingerprints(text);
+  if (entry.json_ordered) return entry.json_ordered === ordered;
   return entry.json === sorted || entry.json === ordered;
 }
 
-// Files of a folder, relative, without dotfiles.
 function walk(dir, root = dir, out = []) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (e.name.startsWith(".")) continue;
@@ -159,7 +158,6 @@ function cloneMod(from, to, files, hunks, version) {
   return out;
 }
 
-// Every object in the layout that names a mod.
 function modHolders(node, out = []) {
   if (Array.isArray(node)) node.forEach((n) => modHolders(n, out));
   else if (node && typeof node === "object") {
@@ -319,7 +317,7 @@ function runBuild(home) {
   } catch (err) {
     for (const back of undo.reverse()) back();
     rmSync(stage, { recursive: true, force: true });
-    throw err instanceof Stop ? err : new Stop(`${err.message}`);
+    throw err instanceof Stop ? err : new Stop(err.message);
   }
   rmSync(stage, { recursive: true, force: true });
 
