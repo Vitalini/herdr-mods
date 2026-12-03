@@ -13,7 +13,7 @@
 
 import { execFileSync } from "node:child_process";
 import {
-  copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
+  copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
@@ -26,6 +26,7 @@ const REPO = fileURLToPath(new URL("..", import.meta.url));
 const MENU_TO = MENU + SUFFIX;
 const LAYOUT_TO = LAYOUT + SUFFIX;
 const META = "overrides.json";
+const STAGE = ".move-tab-stage-";
 // gpui-shell writes these editor helpers into a mod folder when it loads the mod.
 const HELPERS = new Set(["gpui-kit.d.ts", "jsconfig.json"]);
 
@@ -235,6 +236,7 @@ function herdr(home, args) {
     env: { ...process.env, HERDR_APP_HOME: home }, encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"],
   });
 }
+// null: no Herdr runs on this home (no socket, or a socket nobody answers on).
 function appStatus(home) {
   if (!existsSync(join(home, "herdr-app.sock"))) return null;
   try {
@@ -243,11 +245,30 @@ function appStatus(home) {
     return null;
   }
 }
-function showLayout(home, name) {
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const ourErrors = (status, names) => (status?.errors ?? []).filter((e) => names.some((n) => String(e).includes(n)));
+
+// Shows layout `name` when Herdr runs and shows layout `from` (any layout but `name` when
+// `from` is null). Herdr learns of new mod folders from file events, a moment after they
+// appear: wait until it reports no load error for `names` before saying the switch is done.
+function showLayout(home, name, { from = null, names = [] } = {}) {
   const status = appStatus(home);
-  if (!status || status.layout === name) return false;
-  herdr(home, ["do", "layout.switch", JSON.stringify({ name })]);
-  return true;
+  if (!status) return "Herdr is not running: start it and run this again, or pick the layout with Ctrl+Shift+L";
+  if (status.layout === name || (from && status.layout !== from)) return null;
+  sleep(1000);
+  try {
+    herdr(home, ["do", "layout.switch", JSON.stringify({ name })]);
+  } catch (err) {
+    return `layout.switch to ${name} failed: ${String(err.stderr || err.message).trim()}. Press Ctrl+Shift+L, or run this again`;
+  }
+  let errors = [];
+  for (let i = 0; i < 25; i++) {
+    errors = ourErrors(appStatus(home), names);
+    if (!errors.length) break;
+    sleep(200);
+  }
+  const note = "switched; kept windows of other mods on the old layout (reopen-tab, for one) closed: start them again from the palette";
+  return errors.length ? `${note}\nerrors: ${errors.join("; ")}. Press Ctrl+Shift+L until Herdr's main shows, or run --remove` : note;
 }
 
 function herdrVersion(home) {
@@ -256,19 +277,36 @@ function herdrVersion(home) {
   return out.split(/\s+/).pop() || stop(`cannot read the Herdr version from "${out}"`);
 }
 
+// Leftovers of a build that was killed mid-way.
+const sweepStages = (home) => readdirSync(home).filter((n) => n.startsWith(STAGE)).forEach((n) => rmSync(join(home, n), { recursive: true, force: true }));
+
+// A mod or layout under one of our names that this script did not make is never replaced.
+function refuseForeign(home, out) {
+  const paths = [...Object.keys(out.mods).map((n) => join(home, "mods", n, "mod.json")), layoutFile(home)];
+  for (const path of paths) {
+    if (!existsSync(path)) continue;
+    let ours = false;
+    try { ours = !!readJson(path)?.cloned_from; } catch {}
+    if (!ours) stop(`${relative(home, path)} exists and was not made by this script; move it away first`);
+  }
+}
+
 function runBuild(home) {
   const version = herdrVersion(home);
   const out = build(home, version);
   const old = generatedMeta(home);
   const names = `${out.meta.mods.join(", ")}, layouts/${LAYOUT_TO}.json`;
+  const switchTo = () => showLayout(home, LAYOUT_TO, { names: out.meta.mods });
   if (current(home, out, old)) {
     console.log(`${names} for Herdr ${version}`);
-    console.log(showLayout(home, LAYOUT_TO) ? "unchanged, switched" : "unchanged");
+    console.log(["unchanged", switchTo()].filter(Boolean).join("; "));
     return;
   }
+  refuseForeign(home, out);
+  sweepStages(home);
 
   // Stage and check every mod before the first write to the home.
-  const stage = mkdtempSync(join(home, ".move-tab-stage-"));
+  const stage = mkdtempSync(join(home, STAGE));
   const undo = [];
   try {
     for (const [name, files] of Object.entries(out.mods)) {
@@ -315,17 +353,19 @@ function runBuild(home) {
       copy(join(home, "layouts/.state", `${LAYOUT}.json`), join(home, "layouts/.state", `${LAYOUT_TO}.json`), "layout state");
     }
   } catch (err) {
-    for (const back of undo.reverse()) back();
-    rmSync(stage, { recursive: true, force: true });
+    for (const back of undo.reverse()) {
+      try { back(); } catch (e) { console.error(`could not put back a file: ${e.message}`); }
+    }
     throw err instanceof Stop ? err : new Stop(err.message);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
   }
-  rmSync(stage, { recursive: true, force: true });
 
   console.log(`${names} for Herdr ${version}`);
   if (readJson(join(home, "settings.json"))?.layouts?.[LAYOUT]) {
     console.log(`note: layout options chosen for "${LAYOUT}" in settings.json must be picked again for "${LAYOUT_TO}"`);
   }
-  console.log(showLayout(home, LAYOUT_TO) ? "switched" : "written");
+  console.log(["written", switchTo()].filter(Boolean).join("; "));
 }
 
 function runCheck(home) {
@@ -343,7 +383,13 @@ function runCheck(home) {
 function runRemove(home) {
   const meta = generatedMeta(home);
   if (!meta) return console.log("NONE");
-  if (showLayout(home, LAYOUT)) console.log(`switched to ${LAYOUT}`);
+  if (existsSync(join(home, "herdr-app.sock")) && !appStatus(home)) {
+    console.log("note: Herdr did not answer; if it runs on main-move-tab, its tab bar goes blank until you press Ctrl+Shift+L");
+  }
+  const switched = showLayout(home, LAYOUT, { from: LAYOUT_TO });
+  if (switched?.startsWith("layout.switch")) stop(switched);
+  if (switched && !switched.startsWith("Herdr is not running")) console.log(`${LAYOUT}: ${switched}`);
+  sweepStages(home);
   const ours = (path) => readJson(path)?.cloned_from;
   if (existsSync(layoutFile(home)) && ours(layoutFile(home))) rmSync(layoutFile(home));
   rmSync(join(home, "layouts/.state", `${LAYOUT_TO}.json`), { force: true });
@@ -356,7 +402,9 @@ function runRemove(home) {
   console.log(`removed ${meta.mods.join(", ")}, layouts/${LAYOUT_TO}.json`);
 }
 
-if (import.meta.main) {
+// Run as a script, not imported by the tests (import.meta.main is too new for Node 22).
+const isMain = process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+if (isMain) {
   const home = appHome();
   const mode = process.argv[2];
   try {

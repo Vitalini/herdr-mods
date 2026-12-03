@@ -449,7 +449,7 @@ function buildCases(src) {
     const built = apply(home, version);
     assert.equal(built.code, 0, built.out);
     assert.match(built.out, new RegExp(`menu-move-tab, ${clone}, layouts/main-move-tab.json for Herdr ${src.version.replaceAll(".", "\\.")}`));
-    assert.match(built.out, /written$/, "no app on a temp home: no switch");
+    assert.match(built.out, /written; Herdr is not running/, "no app on a temp home: no switch");
 
     const menuJs = read(home, "mods/menu-move-tab/main.js");
     for (const part of ['import { moveItems, spaceItems, openMove } from "./move-tab-menu.js";', "...moveItems(tg), [\"Close\", \"tab.close\"", 'case "move-tab":\n      return spaceItems(tg);\n    case "space":', 'if (it[1] === "move-tab") openMove(it[2]); else if (it[1] === "worktree")']) {
@@ -480,7 +480,7 @@ function buildCases(src) {
     const mtimes = genFiles.map((f) => statSync(f).mtimeMs);
     const again = apply(home, version);
     assert.equal(again.code, 0, again.out);
-    assert.match(again.out, /unchanged$/);
+    assert.match(again.out, /unchanged; Herdr is not running/);
     assert.deepEqual(genFiles.map((f) => statSync(f).mtimeMs), mtimes);
 
     // The built adapter warns once per running Herdr version that differs from the build.
@@ -525,6 +525,16 @@ function failCases(src) {
       assert.equal(r.code, 1);
       assert.ok(r.out.includes(`anchor ${JSON.stringify(closeLine)} found 0 times, want 1`), r.out);
       assert.match(r.out, /nothing changed$/);
+      assert.equal(treeHash(home), before);
+    }),
+    test(`[${src.name}] a menu-move-tab the script did not make stops the build and changes nothing`, () => {
+      const home = newHome(src);
+      mkdirSync(join(home, "mods/menu-move-tab"), { recursive: true });
+      writeFileSync(join(home, "mods/menu-move-tab/mod.json"), "{}");
+      const before = treeHash(home);
+      const r = apply(home, version);
+      assert.equal(r.code, 1);
+      assert.ok(r.out.includes("mods/menu-move-tab/mod.json exists and was not made by this script"), r.out);
       assert.equal(treeHash(home), before);
     }),
     test(`[${src.name}] an edited shipped file stops the build and changes nothing`, () => {

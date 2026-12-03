@@ -58,7 +58,7 @@ Note: after any edit, Herdr treats `keys.json` as yours and stops adding new def
 
 ## Right-click menu (optional)
 
-Right-click a tab: the menu has one more row, **Move to space ▸**. Click it and a second menu opens next to it with the other spaces on the same machine. Click a space and that tab moves there, also when it is not the active tab. The list shows up to 7 spaces; with more, its last row **More…** opens the `Cmd+Shift+M` popup for that tab. The same rules apply: a tab with splits is not moved (a toast says why), and the last tab of a space asks first ("Move and close «Space»").
+Right-click a tab: the menu has one more row, **Move to space ▸**. Click it (hovering does not open it) and a second menu opens at the pointer with the other spaces on the same machine. Click a space and that tab moves there, also when it is not the active tab. The list shows up to 7 spaces; with more, its last row **More…** opens the `Cmd+Shift+M` popup for that tab. The same rules apply: a tab with splits is not moved (a toast says why), and the last tab of a space asks first ("Move and close «Space»").
 
 Herdr's tab menu is fixed and mods cannot add rows to it yet ([herdrdev/herdr-app#1596](https://github.com/herdrdev/herdr-app/issues/1596)). So a script copies three of Herdr's own installed files under new names, patches them, and switches the window to the copy of the layout:
 
@@ -68,7 +68,7 @@ Herdr's tab menu is fixed and mods cannot add rows to it yet ([herdrdev/herdr-ap
 
 Herdr's own files are never written. The repo holds no copy of them, only short anchors and the patch fragments; the copies exist only in your Herdr folder, built from your installed Herdr.
 
-Commands, from a checkout of this repo, with the mod installed:
+Commands, from a checkout of this repo, with the mod installed and Herdr running (tested with Node.js 26):
 
 ```sh
 node overrides/apply.mjs            # build the copies and show the main-move-tab layout
@@ -79,7 +79,9 @@ node overrides/apply.mjs --remove   # delete the copies and show Herdr's main la
 - If a patched file of the installed Herdr does not look as expected, the build stops, names the file and the anchor, and changes nothing.
 - Only Herdr's `main` layout gets the row. The `terminals` and `win98` layouts keep Herdr's menu.
 - On Herdr 0.1.20, layout options you picked for `main` in Settings > Look must be picked again for `main-move-tab`. The build prints a note when there are some.
-- A layout switch closes kept windows. If another mod keeps a window (for example `reopen-tab`), start it again once from the palette after the first build.
+- A layout switch closes the kept windows of other mods: Herdr keeps them per layout. If a mod keeps a window (for example `reopen-tab`, whose tracker then stops), start it again once from the palette after each switch: the first build, `--remove`, and a build run while another layout is shown. The script prints a note when it switched.
+- If Herdr is not running, the build only writes the files and says so. Start Herdr and run it again, or pick `main-move-tab` with `Ctrl+Shift+L`.
+- `--remove` switches back to `main` only when `main-move-tab` is shown, and deletes only what the build made. The build refuses to replace a `menu-move-tab`, tab-bar copy or `main-move-tab.json` that it did not make.
 - `Ctrl+Shift+L` cycles through the layouts: press it until Herdr's `main` shows, and again to come back to `main-move-tab`.
 
 ### After a Herdr upgrade
@@ -131,7 +133,7 @@ Herdr runs every terminal in herdr-core, apart from the window. The mod takes th
 - One pane per tab. A tab with splits, or with a mod pane, is not moved; a toast says why. Close the other panes first.
 - The tab always lands last in the target space. Drag it in the tab bar to reorder it.
 - Only spaces on the same machine. Herdr cannot place a terminal on another machine.
-- The window shows the target space after the move.
+- The window shows the target space after the move. The move takes a fraction of a second; a space you pick in that moment can get the tab instead, because Herdr places it in the shown space.
 - The target space must exist. The popup does not make a new space.
 - With the `reopen-tab` mod also running, a moved tab is recorded there as a closed tab. Its Reopen key later opens a plain shell in the old space for it.
 
@@ -144,14 +146,14 @@ Herdr runs every terminal in herdr-core, apart from the window. The mod takes th
   herdr-app do terminal.keep '{"terminal":"<address>"}'
   ```
 
-- **"Nothing moved".** The tab's pane did not go away within 5 seconds. Nothing changed; try again.
+- **"Nothing moved".** The tab's pane did not go away within 5 seconds, or another move had not finished yet. Open the mod again: it first finishes or clears what was left.
 - **After a Herdr upgrade.** Run `herdr-app check ~/.config/herdr-app/mods/move-tab` and check `herdr-app status` for errors. If Herdr adds `tab.move` into another space, this mod is no longer needed.
 
 ## Test
 
 `node test/live.mjs` moves tabs in the running app. It makes its own spaces named `zz-move-test-*` with counter terminals, refuses to touch anything else, closes its spaces at the end, and puts the shown space, tab and pane back. It prints one `PASS` or `FAIL` line per check and a summary line. Each run leaves the closed test spaces in Herdr's list of recent spaces.
 
-`node test/overrides.mjs` tests the right-click menu offline: the menu rows, and `apply.mjs` build, check, rebuild and remove in temporary Herdr homes made from the installed Herdr and from Herdr's source tags (`HERDR_SRC`, a clone of herdrdev/herdr-app). It never touches your Herdr folder.
+`node test/overrides.mjs` tests the popup, the move engine's failure paths and the right-click menu offline: the menu rows, and `apply.mjs` build, check, rebuild and remove in temporary Herdr homes made from the installed Herdr and, when `HERDR_SRC` names a clone of herdrdev/herdr-app, from its source tags. It never touches your Herdr folder. It needs Node.js 22.15 or newer (`module.registerHooks`).
 
 ## Uninstall
 

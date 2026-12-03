@@ -21,15 +21,17 @@
 - Refuse when the tab has more than one pane, or its only pane is a mod pane (`terminal: null`). The app gives no split geometry, so splits cannot be rebuilt, and a mod pane cannot be parked.
 - Targets: every other space whose `machine` equals the source space's (`null` for this computer), in space order. `terminal.keep` places a terminal only on its own machine.
 - Move, in order:
-  1. Save the pending record in `shared("move-tab.pending")`: `{terminal, from_space, to_space, tab_name, tab_named, pane_name, at}`.
+  1. If a pending record is there, do not start ("Nothing moved": another move has not finished). Else save it in `shared("move-tab.pending")`: `{terminal, from_space, to_space, tab_name, tab_named, pane_name, at}`. `at` is renewed before each wait; a record younger than 15 s belongs to a running move.
   2. `terminal.park {terminal}`. Poll `panes()` every 100 ms, for up to 5 s, until no pane shows the terminal. If it is still shown: toast "Nothing moved" and stop; the record stays and the next open clears it.
   3. `space.select {id: target}`. If that fails or the target is gone, select the source space instead; if that is gone too, select nothing (the shown space is used).
-  4. `terminal.keep {terminal}`. Poll for up to 5 s until the terminal has a pane. If not, do step 3 and 4 once more. If it still has no pane, throw the error with the address and the `terminal.keep` command; the record stays.
+  4. `terminal.keep {terminal}`. Poll for up to 5 s until the terminal has a pane. If not, or if `terminal.keep` fails, do step 3 and 4 once more. If it still has no pane, throw the error with the address and the `terminal.keep` command; the record stays.
   5. `tab.rename {id: <new tab>, name}`: the old name when the tab was named, else `""` (called by its number again). `terminal.keep` names the new tab after the terminal, so this rename always runs.
   6. `pane.rename {pane, name}` when the pane had a name. `tab.select {id}` and `pane.focus {pane}`.
   7. Clear the record.
 - The last tab of a space: parking its pane closes the tab, and an empty space closes too. The move runs only after the second Enter; the move function refuses a last tab without that flag.
-- Recovery, each time the popup opens, before anything else: no record, nothing to do. The terminal has a pane: clear the record. The terminal still runs without a pane: steps 3 to 7 with the record. The terminal has ended: clear the record and toast.
+- A move that stops short sets the record's `at` to 0: it is no longer running, so the next open repairs it at once.
+- Recovery, each time the popup opens, before anything else: no record, nothing to do. A record younger than 15 s: leave it, and do not move ("has not finished"). The terminal has a pane: put the names back (step 5 and the pane rename; a keep may have landed before its rename) and clear the record. The terminal still runs without a pane: steps 3 to 7 with the record. The terminal has ended: clear the record and toast.
+- Before the move, read the tab and the spaces again: a tab that became its space's last one since the popup opened asks first, and a gone target is refused. A click on a space row never confirms closing a space; the confirm line has its own "Move and close «Space»" row.
 
 ## Built from
 
@@ -59,7 +61,7 @@
 - **Overrides, not edits.** Herdr restores any edited shipped file at start, so `overrides/apply.mjs` writes copies under new names: `mods/menu-move-tab/`, `mods/<tab bar>-move-tab/` and `layouts/main-move-tab.json`, then runs `layout.switch` to it. It checks every source file's FNV-1a 64 against `installed.json`, applies anchored string replacements from `overrides/patches.mjs` (each anchor must match exactly once), runs `herdr-app check` on every copy before the swap, and records the version and fingerprints in `mods/menu-move-tab/overrides.json`. `--check` compares them, `--remove` switches back to `main` and deletes only what it made.
 - **Menu patch:** import `moveItems`, `spaceItems`, `openMove`; `...moveItems(tg)` before the tab "Close" row; a `case "move-tab": return spaceItems(tg);` kind in `items()`; `if (it[1] === "move-tab") openMove(it[2]); else` before the `worktree` branch of `choose()`. **Tab bar patch:** its right-click opens `menu-move-tab` instead of `menu`. **Layout:** the node that uses the tab bar uses the copy.
 - **Stale copies.** After an upgrade the first tab right-click compares the build version with `updates().app.version` and toasts once per version (`shared("move-tab.stale-warned")`): run `node overrides/apply.mjs`.
-- **Watch out:** a mod opened as a tab starts only when that tab is shown, so a live probe must show it. A layout switch closes kept windows of other mods. `Ctrl+Shift+L` (`layout.switch`, cycles layouts) is the way back when a copy fails to load.
+- **Watch out:** a mod opened as a tab starts only when that tab is shown, so a live probe must show it. A layout switch closes kept windows of other mods (they are kept per layout); the script says so when it switches. Herdr learns of new mod folders from file events a moment later: wait before `layout.switch`, then read `herdr-app status` until it shows no error for the copies. Never replace a mod or layout under the generated names that has no `cloned_from`. `Ctrl+Shift+L` (`layout.switch`, cycles layouts) is the way back when a copy fails to load.
 
 ## Done when
 
