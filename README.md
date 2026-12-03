@@ -13,7 +13,9 @@ Herdr has no built-in way to move a tab to another space yet: `tab.move` only re
 | `mods/move-tab/` | The mod: `mod.json`, `main.js` (the popup) and `move.js` (the move). |
 | `keys.json` | The one key the mod expects. |
 | `RECIPE.md` | A brief to build the mod from scratch. |
+| `overrides/` | The optional right-click menu: `apply.mjs` (build, check, remove), `patches.mjs` (the anchors), `move-tab-menu.js` (the menu rows). |
 | `test/live.mjs` | A test that moves tabs in the running app, in spaces it makes and closes itself. |
+| `test/overrides.mjs` | Offline tests of the right-click menu and of `apply.mjs`, in temporary Herdr homes. |
 
 ## Install
 
@@ -53,6 +55,47 @@ Note: after any edit, Herdr treats `keys.json` as yours and stops adding new def
 1. Press `Cmd+Shift+M`, or open the command palette and run **Move tab to space…**.
 2. The popup lists the other spaces on the same machine, with their tab counts. Type to filter, use Up and Down, press Enter. Esc, or the key again, closes it without a change.
 3. If the tab is the only one in its space, the space closes when the tab leaves. The popup asks first: press Enter a second time to move the tab and close the space.
+
+## Right-click menu (optional)
+
+Right-click a tab: the menu has one more row, **Move to space ▸**. Click it and a second menu opens next to it with the other spaces on the same machine. Click a space and that tab moves there, also when it is not the active tab. The list shows up to 7 spaces; with more, its last row **More…** opens the `Cmd+Shift+M` popup for that tab. The same rules apply: a tab with splits is not moved (a toast says why), and the last tab of a space asks first ("Move and close «Space»").
+
+Herdr's tab menu is fixed and mods cannot add rows to it yet ([herdrdev/herdr-app#1596](https://github.com/herdrdev/herdr-app/issues/1596)). So a script copies three of Herdr's own installed files under new names, patches them, and switches the window to the copy of the layout:
+
+- `mods/menu-move-tab/`: the `menu` mod, with the move row and the space list.
+- `mods/<tab bar>-move-tab/`: the tab bar of the `main` layout (`sheet-tabs` on Herdr 0.1.20, `tabs` on 0.1.18), opening that menu on right-click.
+- `layouts/main-move-tab.json`: the `main` layout with that tab bar.
+
+Herdr's own files are never written. The repo holds no copy of them, only short anchors and the patch fragments; the copies exist only in your Herdr folder, built from your installed Herdr.
+
+Commands, from a checkout of this repo, with the mod installed:
+
+```sh
+node overrides/apply.mjs            # build the copies and show the main-move-tab layout
+node overrides/apply.mjs --check    # OK <version>, STALE ... (exit 1), or NONE
+node overrides/apply.mjs --remove   # delete the copies and show Herdr's main layout again
+```
+
+- If a patched file of the installed Herdr does not look as expected, the build stops, names the file and the anchor, and changes nothing.
+- Only Herdr's `main` layout gets the row. The `terminals` and `win98` layouts keep Herdr's menu.
+- On Herdr 0.1.20, layout options you picked for `main` in Settings > Look must be picked again for `main-move-tab`. The build prints a note when there are some.
+- A layout switch closes kept windows. If another mod keeps a window (for example `reopen-tab`), start it again once from the palette after the first build.
+- `Ctrl+Shift+L` cycles through the layouts: press it until Herdr's `main` shows, and again to come back to `main-move-tab`.
+
+### After a Herdr upgrade
+
+The copies are frozen at the Herdr version they were built from. They keep working, but they miss changes Herdr made to those three files. The first tab right-click after an upgrade shows a toast: "Built for Herdr X, running Y". Then run, in the repo:
+
+```sh
+node overrides/apply.mjs
+```
+
+It rebuilds the copies from the new Herdr files. If it fails with a named anchor, the old copies stay in place; run `--remove` to go back to Herdr's own menu, and open an issue here.
+
+### Troubleshooting
+
+- **The tab bar is empty after the switch.** Press `Ctrl+Shift+L` until Herdr's `main` layout shows, or run `node overrides/apply.mjs --remove`. `herdr-app status` names the mod that failed.
+- **No "Move to space ▸" row.** Check that `herdr-app status` shows `"layout": "main-move-tab"`, and that there is another space on the same machine.
 
 ## Check that it works
 
@@ -108,15 +151,18 @@ Herdr runs every terminal in herdr-core, apart from the window. The mod takes th
 
 `node test/live.mjs` moves tabs in the running app. It makes its own spaces named `zz-move-test-*` with counter terminals, refuses to touch anything else, closes its spaces at the end, and puts the shown space, tab and pane back. It prints one `PASS` or `FAIL` line per check and a summary line. Each run leaves the closed test spaces in Herdr's list of recent spaces.
 
+`node test/overrides.mjs` tests the right-click menu offline: the menu rows, and `apply.mjs` build, check, rebuild and remove in temporary Herdr homes made from the installed Herdr and from Herdr's source tags (`HERDR_SRC`, a clone of herdrdev/herdr-app). It never touches your Herdr folder.
+
 ## Uninstall
 
-1. Delete `~/.config/herdr-app/mods/move-tab/`.
-2. Remove the `cmd-shift-m` line from `~/.config/herdr-app/keys.json`.
+1. If you built the right-click menu: `node overrides/apply.mjs --remove`.
+2. Delete `~/.config/herdr-app/mods/move-tab/`.
+3. Remove the `cmd-shift-m` line from `~/.config/herdr-app/keys.json`.
 
 ## Status
 
-Tested on Herdr 0.1.18 / macOS with the live test. Not yet verified: a real key press, by a person, in daily use.
+Tested on Herdr 0.1.18 and 0.1.20 / macOS with the live test. The right-click menu is built and checked on 0.1.20; its rows and the move were checked live by opening the menu mods as tabs. Not yet verified: a real right-click and a real key press, by a person, in daily use.
 
 ## License
 
-Apache-2.0. See `LICENSE`.
+Apache-2.0. See `LICENSE`. Herdr is also Apache-2.0; the files `apply.mjs` generates are copies of your installed Herdr's files, and each one starts with a comment naming its Herdr version, its source mod and the changes made.

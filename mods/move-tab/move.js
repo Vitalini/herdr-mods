@@ -45,21 +45,23 @@ function targetsOf(spaces, space) {
   return spaces.filter((s) => s.id !== space.id && (s.machine ?? null) === machine);
 }
 
-const LABEL_MAX = 22;
+const LABEL_MAX = 24;
 
-// The tab right-click menu's rows for tab `tabId`: [{ label, args: { tab, to? } }].
-// More than `max` targets give one row that opens the picker. Split tabs get rows too;
-// the popup tells why it cannot move them.
-export function menuEntries(spaces, tabId, max = 6) {
+// The space list that the tab menu's "Move to space ▸" row opens for tab `tabId`:
+// [{ label, args: { tab, to? } }], one row per other space, at most `max`; past that a last
+// "More…" row opens the picker. No other space gives []. Split tabs get rows too; the popup
+// tells why it cannot move them.
+export function menuEntries(spaces, tabId, max = 8) {
   const space = spaces.find((s) => s.tabs.some((t) => t.id === tabId));
   if (!space) return [];
   const targets = targetsOf(spaces, space);
-  if (targets.length > max) return [{ label: "Move to space…", args: { tab: tabId } }];
-  const room = LABEL_MAX - "Move to «»".length;
-  return targets.map((s) => ({
-    label: `Move to «${s.name.length > room ? s.name.slice(0, room - 1) + "…" : s.name}»`,
+  const shown = targets.length > max ? targets.slice(0, max - 1) : targets;
+  const rows = shown.map((s) => ({
+    label: s.name.length > LABEL_MAX ? s.name.slice(0, LABEL_MAX - 1) + "…" : s.name,
     args: { tab: tabId, to: s.id },
   }));
+  if (shown.length < targets.length) rows.push({ label: "More…", args: { tab: tabId } });
+  return rows;
 }
 
 async function until(deps, test) {

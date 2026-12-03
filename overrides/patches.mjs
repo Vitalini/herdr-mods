@@ -13,15 +13,20 @@ export const MENU_HUNKS = [
   {
     name: "import the move rows",
     anchor: 'import { v_flex, h_flex } from "gpui-base";',
-    replace: 'import { v_flex, h_flex } from "gpui-base";\nimport { moveItems, openMove } from "./move-tab-menu.js";',
+    replace: 'import { v_flex, h_flex } from "gpui-base";\nimport { moveItems, spaceItems, openMove } from "./move-tab-menu.js";',
   },
   {
-    name: "move rows before Close in the tab menu",
+    name: "the move row before Close in the tab menu",
     anchor: '["Close", "tab.close", { id: tg.id }],',
     replace: '...moveItems(tg), ["Close", "tab.close", { id: tg.id }],',
   },
   {
-    name: "a move row opens the move-tab popup",
+    name: "the space list is a menu of its own kind",
+    anchor: 'case "space":',
+    replace: 'case "move-tab":\n      return spaceItems(tg);\n    case "space":',
+  },
+  {
+    name: "a move row opens the space list or the move-tab popup",
     anchor: 'if (it[1] === "worktree")',
     replace: 'if (it[1] === "move-tab") openMove(it[2]); else if (it[1] === "worktree")',
   },

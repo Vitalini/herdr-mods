@@ -38,11 +38,11 @@ const space = (id, name, tabs, machine = null) => ({ id, name, machine, tabs });
 
 // ---- menuEntries ----
 
-await test("rows for the other spaces, in space order", () => {
+await test("space list rows for the other spaces, in space order", () => {
   const spaces = [space("s1", "Alpha", [tab("t1")]), space("s2", "Beta", []), space("s3", "Gamma", [])];
   assert.deepEqual(menuEntries(spaces, "t1"), [
-    { label: "Move to «Beta»", args: { tab: "t1", to: "s2" } },
-    { label: "Move to «Gamma»", args: { tab: "t1", to: "s3" } },
+    { label: "Beta", args: { tab: "t1", to: "s2" } },
+    { label: "Gamma", args: { tab: "t1", to: "s3" } },
   ]);
 });
 
@@ -51,22 +51,28 @@ await test("a space on another machine is not listed", () => {
   assert.deepEqual(menuEntries(spaces, "t1").map((e) => e.args.to), ["s3"]);
 });
 
-await test("more targets than the cap give one picker row", () => {
-  const others = Array.from({ length: 7 }, (_, i) => space(`o${i}`, `Other ${i}`, []));
-  assert.deepEqual(menuEntries([space("s1", "Alpha", [tab("t1")]), ...others], "t1"), [
-    { label: "Move to space…", args: { tab: "t1" } },
-  ]);
+await test("up to the cap every space gets a row", () => {
+  const others = Array.from({ length: 8 }, (_, i) => space(`o${i}`, `Other ${i}`, []));
+  const rows = menuEntries([space("s1", "Alpha", [tab("t1")]), ...others], "t1");
+  assert.deepEqual(rows.map((e) => e.args.to), others.map((o) => o.id));
+});
+
+await test("past the cap the list ends with a More… row that opens the picker", () => {
+  const others = Array.from({ length: 300 }, (_, i) => space(`o${i}`, `Other ${i}`, []));
+  const rows = menuEntries([space("s1", "Alpha", [tab("t1")]), ...others], "t1");
+  assert.equal(rows.length, 8);
+  assert.deepEqual(rows.slice(0, 7).map((e) => e.args.to), others.slice(0, 7).map((o) => o.id));
+  assert.deepEqual(rows[7], { label: "More…", args: { tab: "t1" } });
 });
 
 await test("only one space gives no rows", () => {
   assert.deepEqual(menuEntries([space("s1", "Alpha", [tab("t1"), tab("t2")])], "t2"), []);
 });
 
-await test("a long space name is cut to a 22-character label", () => {
+await test("a long space name is cut to a 24-character label", () => {
   const long = "x".repeat(40);
   const [row] = menuEntries([space("s1", "Alpha", [tab("t1")]), space("s2", long, [])], "t1");
-  assert.equal(row.label.length, 22);
-  assert.equal(row.label, `Move to «${"x".repeat(11)}…»`);
+  assert.equal(row.label, `${"x".repeat(23)}…`);
 });
 
 await test("a split tab still gets rows (the popup refuses it)", () => {
@@ -204,16 +210,27 @@ await test("popup opened without an overlay id does not close anything", async (
 
 const menu = await import("../overrides/move-tab-menu.js");
 
-await test("menu adapter gives move-tab items for the right-clicked tab and opens the popup", () => {
+await test("tab menu gets one move row whatever the number of spaces", () => {
   fake.reset({ ...world(), focused: { space: "s1", tab: "t1" } });
-  const items = menu.moveItems({ id: "t2", space: "s1" });
-  assert.deepEqual(items, [
-    ["Move to «Beta»", "move-tab", { tab: "t2", to: "s2" }],
-    ["Move to «Gamma»", "move-tab", { tab: "t2", to: "s3" }],
+  assert.deepEqual(menu.moveItems({ id: "t2", space: "s1" }), [["Move to space ▸", "move-tab", { tab: "t2", list: true }]]);
+});
+
+await test("the move row opens the space list next to it; a space row opens the popup", () => {
+  fake.reset({ ...world(), focused: { space: "s1", tab: "t1" } });
+  menu.openMove(menu.moveItems({ id: "t2", space: "s1" })[0][2]);
+  const list = fake.app.overlays[0];
+  assert.equal(list.mod, "menu-move-tab");
+  assert.equal(list.at, undefined, "at the pointer");
+  assert.deepEqual(list.props, { tab: "move-tab", target: { id: "t2" } });
+  const rows = menu.spaceItems(list.props.target);
+  assert.deepEqual(rows, [
+    ["Beta", "move-tab", { tab: "t2", to: "s2" }],
+    ["Gamma", "move-tab", { tab: "t2", to: "s3" }],
   ]);
-  menu.openMove(items[1][2]);
-  assert.equal(fake.app.overlays[0].mod, "move-tab");
-  assert.deepEqual(fake.app.overlays[0].props, { tab: "t2", to: "s3" });
+  assert.equal(list.height, rows.length * 31 + 10);
+  menu.openMove(rows[1][2]);
+  assert.equal(fake.app.overlays[1].mod, "move-tab");
+  assert.deepEqual(fake.app.overlays[1].props, { tab: "t2", to: "s3" });
   assert.equal(fake.app.toasts.length, 0, "an unbuilt adapter never warns");
 });
 
@@ -367,7 +384,7 @@ function buildCases(src) {
     assert.match(built.out, /written$/, "no app on a temp home: no switch");
 
     const menuJs = read(home, "mods/menu-move-tab/main.js");
-    for (const part of ['import { moveItems, openMove } from "./move-tab-menu.js";', "...moveItems(tg), [\"Close\", \"tab.close\"", 'if (it[1] === "move-tab") openMove(it[2]); else if (it[1] === "worktree")']) {
+    for (const part of ['import { moveItems, spaceItems, openMove } from "./move-tab-menu.js";', "...moveItems(tg), [\"Close\", \"tab.close\"", 'case "move-tab":\n      return spaceItems(tg);\n    case "space":', 'if (it[1] === "move-tab") openMove(it[2]); else if (it[1] === "worktree")']) {
       assert.ok(once(menuJs, part), `menu clone has ${part} once`);
     }
     assert.ok(menuJs.startsWith(`// Generated by herdr-move-tab (overrides/apply.mjs) from Herdr ${src.version}, mod "menu"`));

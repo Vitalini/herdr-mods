@@ -51,8 +51,19 @@
 - `herdr-app ls` shows no pane names and no `named` flag for tabs. A Node test cannot read a pane name back.
 - A `reopen-tab` mod that diffs tabs records the park as a closed tab.
 
+## Right-click menu (optional layer)
+
+- **Menu.** A tab right-click shows one more row, "Move to space ▸", before "Close", when another space on the same machine exists. Never one row per space: there may be hundreds. A click opens a second menu at the pointer (a `popup` without `at`), 200 px wide, one row per other space in space order, labels cut to 24 characters with "…". Up to 8 rows; with more than 8 spaces the 8th row is "More…", which opens the popup's picker for that tab.
+- **Hand-off.** A space row closes the menu and opens the `move-tab` popup with `props: {tab, to}`. The popup moves that tab at once, shows the refusal as a toast and closes, or asks first for a last tab ("Move and close «Space»", Enter confirms, Esc cancels). With `props: {tab}` and no `to` it is the picker for that tab. It closes itself with `closeOverlay` only when `props().overlay` is set.
+- **`menuEntries(spaces, tabId, max = 8)`** in `move.js`: the space-list rows `[{label, args: {tab, to?}}]`, with the same target rule as `inspect`. `overrides/move-tab-menu.js` turns it into menu items: `moveItems(target)` (the one row, args `{tab, list: true}`), `spaceItems(target)` (the list), `openMove(args)` (`list` opens `menu-move-tab` with `props: {tab: "move-tab", target: {id}}` and a height of 31 px per row + 10; otherwise the popup).
+- **Overrides, not edits.** Herdr restores any edited shipped file at start, so `overrides/apply.mjs` writes copies under new names: `mods/menu-move-tab/`, `mods/<tab bar>-move-tab/` and `layouts/main-move-tab.json`, then runs `layout.switch` to it. It checks every source file's FNV-1a 64 against `installed.json`, applies anchored string replacements from `overrides/patches.mjs` (each anchor must match exactly once), runs `herdr-app check` on every copy before the swap, and records the version and fingerprints in `mods/menu-move-tab/overrides.json`. `--check` compares them, `--remove` switches back to `main` and deletes only what it made.
+- **Menu patch:** import `moveItems`, `spaceItems`, `openMove`; `...moveItems(tg)` before the tab "Close" row; a `case "move-tab": return spaceItems(tg);` kind in `items()`; `if (it[1] === "move-tab") openMove(it[2]); else` before the `worktree` branch of `choose()`. **Tab bar patch:** its right-click opens `menu-move-tab` instead of `menu`. **Layout:** the node that uses the tab bar uses the copy.
+- **Stale copies.** After an upgrade the first tab right-click compares the build version with `updates().app.version` and toasts once per version (`shared("move-tab.stale-warned")`): run `node overrides/apply.mjs`.
+- **Watch out:** a mod opened as a tab starts only when that tab is shown, so a live probe must show it. A layout switch closes kept windows of other mods. `Ctrl+Shift+L` (`layout.switch`, cycles layouts) is the way back when a copy fails to load.
+
 ## Done when
 
 - `herdr-app check ~/.config/herdr-app/mods/move-tab` passes.
 - `herdr-app do mod.open --name move-tab` shows the popup with the other spaces, `herdr-app status` lists `move-tab` under `overlays` with `"errors": []`, and a second call closes it.
+- `node test/overrides.mjs` prints `PASS`; `node overrides/apply.mjs --check` prints `OK <version>` and a second build prints `unchanged`.
 - `node test/live.mjs` prints `PASS`: a named and an unnamed tab move with the same pid and a counter that goes on, the names come back, the source space keeps its other tabs, a last tab moves only with the confirm flag, a tab with a split is refused, and a left-behind record is recovered into the target space, or into the source space when the target is gone.
