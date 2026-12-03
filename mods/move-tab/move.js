@@ -17,7 +17,7 @@
 const WAIT_MS = 5000;
 const POLL_MS = 100;
 
-export const keepCommand = (terminal) => `herdr-app do terminal.keep '${JSON.stringify({ terminal })}'`;
+const keepCommand = (terminal) => `herdr-app do terminal.keep '${JSON.stringify({ terminal })}'`;
 
 // What can be moved from tab `tabId`. `spaces` and `panes` have the shapes of the mod API's
 // spaces() and panes(). Returns { error } or { source, targets }.
