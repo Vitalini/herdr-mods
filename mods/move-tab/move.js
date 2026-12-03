@@ -50,8 +50,6 @@ async function until(deps, test) {
   return null;
 }
 
-// Shows the parked terminal in the record's target space, else its source space, else
-// the shown one. Returns where it landed; throws when it has no pane after two tries.
 async function show(deps, rec) {
   const { terminal } = rec;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -79,7 +77,7 @@ async function rename(deps, rec, at) {
 }
 
 // Moves `source` (from inspect) to space `target`. A last tab closes its space, so it
-// moves only with closeSource. Returns { moved: true, tab, pane } or { moved: false, reason }.
+// moves only with closeSource. Returns { moved: true } or { moved: false, reason }.
 export async function moveTab(deps, source, target, { closeSource = false } = {}) {
   if (source.last && !closeSource) return { moved: false, reason: "last-tab" };
   const { terminal } = source;
@@ -90,13 +88,11 @@ export async function moveTab(deps, source, target, { closeSource = false } = {}
   await deps.save(rec);
   await deps.run("terminal.park", { terminal });
   if (!(await until(deps, async () => !(await deps.where(terminal))))) {
-    // The record stays; recover() clears it once it sees the pane.
     return { moved: false, reason: "not-parked" };
   }
-  const at = await show(deps, rec);
-  await rename(deps, rec, at);
+  await rename(deps, rec, await show(deps, rec));
   await deps.save(null);
-  return { moved: true, ...at };
+  return { moved: true };
 }
 
 // Finishes a move that a closed popup or a failed step left behind.

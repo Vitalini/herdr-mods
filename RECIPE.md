@@ -1,0 +1,58 @@
+# Move tab to space
+
+`Cmd+Shift+M` opens a popup that lists the other spaces. Picking one moves the active tab there. The program in the tab keeps running (same terminal, same process), the tab keeps its name and lands last in the picked space, and Herdr shows that space with the tab active.
+
+## What you see
+
+- A popup at the top of the window, 520 px wide. Title: "Move «tab» from «space» to…". Under it a filter field ("Move to space…") and one row per target space with its tab count ("1 tab", "3 tabs").
+- Type to filter by space name. Up/Down select (wrapping), Enter or a click moves, Esc closes. The key or the palette entry again also closes it.
+- When the tab is the only one in its space, the first Enter shows: "«Space» has no other tab and will close. Press Enter again to move the tab and close the space." Any other key cancels that question.
+- While the move runs, the popup shows "Moving to «space»…" and ignores Up/Down/Enter. Then it closes.
+- Instead of the list, one line when nothing can move: "No tab to move.", "Only a tab with one terminal pane can move. Close its other panes first.", or "No other space on this machine." Enter shows the same text as a toast and closes the popup.
+- Toasts:
+  - "Nothing moved" (warning) when the pane did not go away within 5 s.
+  - "Move tab failed" (error) with the error text. When the terminal is left without a pane, the text names it and the command that shows it again: `herdr-app do terminal.keep '{"terminal":"<address>"}'`.
+  - "Finished an interrupted move" (info) and "Interrupted move" (warning, the terminal has ended) when the popup opens and finds a move left behind.
+  - "Move tab: recovery failed" (error) with the error text.
+
+## How it behaves
+
+- Source: `focused().tab`. Its space, from `spaces()`. Its panes, from `panes()` filtered by tab.
+- Refuse when the tab has more than one pane, or its only pane is a mod pane (`terminal: null`). The app gives no split geometry, so splits cannot be rebuilt, and a mod pane cannot be parked.
+- Targets: every other space whose `machine` equals the source space's (`null` for this computer), in space order. `terminal.keep` places a terminal only on its own machine.
+- Move, in order:
+  1. Save the pending record in `shared("move-tab.pending")`: `{terminal, from_space, to_space, tab_name, tab_named, pane_name, at}`.
+  2. `terminal.park {terminal}`. Poll `panes()` every 100 ms, for up to 5 s, until no pane shows the terminal. If it is still shown: toast "Nothing moved" and stop; the record stays and the next open clears it.
+  3. `space.select {id: target}`. If that fails or the target is gone, select the source space instead; if that is gone too, select nothing (the shown space is used).
+  4. `terminal.keep {terminal}`. Poll for up to 5 s until the terminal has a pane. If not, do step 3 and 4 once more. If it still has no pane, throw the error with the address and the `terminal.keep` command; the record stays.
+  5. `tab.rename {id: <new tab>, name}`: the old name when the tab was named, else `""` (called by its number again). `terminal.keep` names the new tab after the terminal, so this rename always runs.
+  6. `pane.rename {pane, name}` when the pane had a name. `tab.select {id}` and `pane.focus {pane}`.
+  7. Clear the record.
+- The last tab of a space: parking its pane closes the tab, and an empty space closes too. The move runs only after the second Enter; the move function refuses a last tab without that flag.
+- Recovery, each time the popup opens, before anything else: no record, nothing to do. The terminal has a pane: clear the record. The terminal still runs without a pane: steps 3 to 7 with the record. The terminal has ended: clear the record and toast.
+
+## Built from
+
+- **Mod** `mods/move-tab/`: `mod.json` with `"place": "none"`, an `overlay` of `kind: "popup"` (`at: "top"`, `offset: 40`, `width: 520`, `height: 0.6`) and one palette entry `{"title": "Move tab to space…", "command": "mod.open", "args": {"name": "move-tab"}, "words": "move tab space transfer"}`.
+- **Key**: `"cmd-shift-m": "mod.open:move-tab"` in the `global` section of `keys.json`. `mod.open` toggles, so the key also closes the popup.
+- **`move.js`**: the move, with no `herdr` import. It gets its effects as arguments: run a command and return the reply, find a terminal's pane and tab, check that a space exists, check that a terminal still runs, sleep, load and save the record. It exports `inspect(spaces, panes, tabId)`, `moveTab(deps, source, target, {closeSource})` and `recover(deps)`.
+- **`main.js`**: one view class, the popup. It passes the app's versions of the effects: `exec("herdr-app", ["do", name, JSON.stringify(args)])` (because `run()` returns nothing, and the move needs errors and replies), `panes()`, `spaces()`, `terminals()` (`state === "live"`), `cx.sleep`, `shared`/`setShared`.
+- **herdr**: `checking`, `props`, `closeOverlay`, `notify`, `exec`, `focused`, `spaces`, `panes`, `terminals`, `theme`, `shared`, `setShared`. **gpui-base**: `v_flex`, `h_flex`, `InputState`, `Input`.
+- **Test** `test/live.mjs`: runs the same `move.js` from Node against the running app, with `herdr-app do`, `herdr-app ls`, `hc get`, `hc read` and a JSON file as the record store.
+
+## Watch out
+
+- A popup copy dies 250 ms after it closes, and Esc or the key can close it during a move. Keep the move's state in the shared record, not in the copy.
+- Each `herdr-app do` call returns after the app has taken the command, so `terminal.keep` sees the target space as shown. `terminal.park` and `terminal.keep` finish in the background: poll for the pane.
+- `terminal.keep` marks the new tab as named, after the terminal's address. Rename it, with `""` for a tab that had no name.
+- Parking the last tab of the shown space shows another space at once. The `space.select` right after fixes the end state.
+- `herdr-app check` runs `init` for real: return early when `checking()` is true. Create the focus handle before that return, because `render` uses it.
+- Wrap the whole move in try/catch. A rejected `exec` otherwise ends the task without a toast.
+- `herdr-app ls` shows no pane names and no `named` flag for tabs. A Node test cannot read a pane name back.
+- A `reopen-tab` mod that diffs tabs records the park as a closed tab.
+
+## Done when
+
+- `herdr-app check ~/.config/herdr-app/mods/move-tab` passes.
+- `herdr-app do mod.open --name move-tab` shows the popup with the other spaces, `herdr-app status` lists `move-tab` under `overlays` with `"errors": []`, and a second call closes it.
+- `node test/live.mjs` prints `PASS`: a named and an unnamed tab move with the same pid and a counter that goes on, the names come back, the source space keeps its other tabs, a last tab moves only with the confirm flag, a tab with a split is refused, and a left-behind record is recovered into the target space, or into the source space when the target is gone.

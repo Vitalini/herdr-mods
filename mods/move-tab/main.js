@@ -1,7 +1,3 @@
-// "Move tab to space…": a popup that lists the other spaces and moves the active tab to the
-// picked one, with its program still running. Type to filter, Up/Down, Enter, Esc.
-// The move itself is in move.js.
-
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import {
@@ -55,7 +51,6 @@ export default class MoveTab extends View {
     });
     this.input.on("submit", (_e, cx) => this.enter(cx));
     cx.spawn(async (cx) => {
-      // A move cut short by a closed popup or a failed step is finished first.
       try {
         const r = await recover(deps(cx));
         if (r?.status === "recovered") notify({ title: "Finished an interrupted move", body: `Terminal ${r.terminal} is shown again.`, level: "info" });
@@ -63,8 +58,7 @@ export default class MoveTab extends View {
       } catch (err) {
         fail("Move tab: recovery failed", err);
       }
-      const tab = focused()?.tab;
-      const found = tab ? inspect(spaces(), panes(), tab) : { error: "No tab to move." };
+      const found = inspect(spaces(), panes(), focused()?.tab);
       this.error = found.error ?? (found.targets.length ? null : "No other space on this machine.");
       this.src = found.source;
       this.all = found.targets ?? [];

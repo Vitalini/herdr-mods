@@ -7,11 +7,13 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { inspect, moveTab, recover } from "../mods/move-tab/move.js";
 
 const sh = promisify(execFile);
 const PREFIX = "zz-move-test";
-const DIR = "/tmp/claude-scratch/zz-move-test";
+const DIR = join(tmpdir(), "zz-move-test");
 const STORE = `${DIR}/pending.json`;
 const COUNTER = ["/bin/sh", "-c", "i=0; while :; do i=$((i+1)); echo zz-tick $i; sleep 1; done"];
 
