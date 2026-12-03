@@ -29,16 +29,37 @@ export function inspect(spaces, panes, tabId) {
   if (own.length !== 1 || !own[0].terminal) {
     return { error: "Only a tab with one terminal pane can move. Close its other panes first." };
   }
-  const machine = space.machine ?? null;
   return {
     source: {
       space: space.id, space_name: space.name, last: space.tabs.length === 1,
       tab: tab.id, tab_name: tab.name, tab_named: tab.named,
       terminal: own[0].terminal, pane_name: own[0].name ?? null,
     },
-    // terminal.keep places a terminal only on its own machine.
-    targets: spaces.filter((s) => s.id !== space.id && (s.machine ?? null) === machine),
+    targets: targetsOf(spaces, space),
   };
+}
+
+// terminal.keep places a terminal only on its own machine.
+function targetsOf(spaces, space) {
+  const machine = space.machine ?? null;
+  return spaces.filter((s) => s.id !== space.id && (s.machine ?? null) === machine);
+}
+
+const LABEL_MAX = 22;
+
+// The tab right-click menu's rows for tab `tabId`: [{ label, args: { tab, to? } }].
+// More than `max` targets give one row that opens the picker. Split tabs get rows too;
+// the popup tells why it cannot move them.
+export function menuEntries(spaces, tabId, max = 6) {
+  const space = spaces.find((s) => s.tabs.some((t) => t.id === tabId));
+  if (!space) return [];
+  const targets = targetsOf(spaces, space);
+  if (targets.length > max) return [{ label: "Move to space…", args: { tab: tabId } }];
+  const room = LABEL_MAX - "Move to «»".length;
+  return targets.map((s) => ({
+    label: `Move to «${s.name.length > room ? s.name.slice(0, room - 1) + "…" : s.name}»`,
+    args: { tab: tabId, to: s.id },
+  }));
 }
 
 async function until(deps, test) {

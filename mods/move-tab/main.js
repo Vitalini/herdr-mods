@@ -34,6 +34,9 @@ const fail = (title, err) => notify({ title, body: String(err?.message ?? err), 
 
 export default class MoveTab extends View {
   init(_p, cx) {
+    // props: { tab?, to? } from the tab menu; without them, the focused tab and the picker.
+    const p = props() ?? {};
+    this.to = p.to ?? null;
     this.ready = false;
     this.handle = cx.focus_handle();
     if (checking()) return;
@@ -58,18 +61,31 @@ export default class MoveTab extends View {
       } catch (err) {
         fail("Move tab: recovery failed", err);
       }
-      const found = inspect(spaces(), panes(), focused()?.tab);
+      const found = inspect(spaces(), panes(), p.tab ?? focused()?.tab);
       this.error = found.error ?? (found.targets.length ? null : "No other space on this machine.");
       this.src = found.source;
       this.all = found.targets ?? [];
       this.ready = true;
-      if (!this.error) this.input.focus();
+      if (this.to) this.direct(cx);
+      else if (!this.error) this.input.focus();
       cx.notify();
     });
   }
 
+  // Opened with a target (the tab menu): move at once, or ask first for a space's last tab.
+  direct(cx) {
+    const target = this.all.find((s) => s.id === this.to);
+    if (this.error || !target) {
+      notify({ title: "Move tab", body: this.error ?? "That space is gone.", level: "info" });
+      return this.close();
+    }
+    if (this.src.last) this.confirm = target;
+    else this.go(target, cx);
+  }
+
   close() {
-    closeOverlay(props().overlay);
+    const id = props()?.overlay;
+    if (id) closeOverlay(id);
   }
 
   targets() {
@@ -86,10 +102,14 @@ export default class MoveTab extends View {
     const target = this.targets()[this.at];
     if (!target) return;
     // The last tab closes its space: ask first, move on the second Enter.
-    if (this.src.last && this.confirm !== target.id) {
-      this.confirm = target.id;
+    if (this.src.last && this.confirm?.id !== target.id) {
+      this.confirm = target;
       return cx.notify();
     }
+    this.go(target, cx);
+  }
+
+  go(target, cx) {
     this.busy = target.name;
     cx.notify();
     cx.spawn(async (cx) => {
@@ -105,11 +125,15 @@ export default class MoveTab extends View {
 
   key(e, cx) {
     if (!this.ready || this.busy) return;
+    if (e.key === "escape") return this.close();
+    if (this.to) {
+      if (e.key === "enter" && this.confirm) this.go(this.confirm, cx);
+      return;
+    }
     if (e.key === "enter") {
       if (this.error) this.enter(cx);
       return;
     }
-    if (e.key === "escape") return this.close();
     this.confirm = null;
     const n = this.targets().length;
     if (e.key === "down" && n) this.at = (this.at + 1) % n;
@@ -126,23 +150,34 @@ export default class MoveTab extends View {
     if (!this.ready) return root;
     const title = (text) => div().text_size(15).font_semibold().text_color(t.foreground).child(text);
     const line = (text, color = t.dim) => div().px(10).text_color(color).child(text);
-    if (this.busy) return root.child(title(`Moving to ${this.busy}…`));
+    if (this.busy) return root.child(title(`Moving to «${this.busy}»…`));
     if (this.error) return root.child(title("Move tab to space")).child(line(this.error)).child(line("Enter or Esc to close."));
+    const row = (id, text, selected, click) =>
+      h_flex().id(id).mx(4).px(10).h(32).items_center().rounded(7).gap(10).cursor_pointer()
+        .when(selected, (el) => el.bg(t.hover))
+        .hover((st) => st.bg(t.hover))
+        .on_click((_e, cx) => click(cx))
+        .child(div().flex_1().truncate().text_color(t.foreground).child(text));
+    if (this.to) {
+      if (!this.confirm) return root;
+      return root
+        .child(title(`Move «${this.src.tab_name}» to «${this.confirm.name}»`))
+        .child(line(`«${this.src.space_name}» has no other tab and will close.`, t.blocked))
+        .child(v_flex().id("mt-confirm").gap(2)
+          .child(row("mt-yes", `Move and close «${this.src.space_name}»`, true, (cx) => this.go(this.confirm, cx)))
+          .child(row("mt-no", "Cancel", false, () => this.close())));
+    }
 
     const list = this.targets();
     if (this.at >= list.length) this.at = Math.max(0, list.length - 1);
-    const row = (s, i) =>
-      h_flex().id("mt-" + s.id).mx(4).px(10).h(32).items_center().rounded(7).gap(10).cursor_pointer()
-        .when(i === this.at, (el) => el.bg(t.hover))
-        .hover((st) => st.bg(t.hover))
-        .on_click((_e, cx) => { this.at = i; this.enter(cx); })
-        .child(div().flex_1().truncate().text_color(t.foreground).child(s.name))
+    const space = (s, i) =>
+      row("mt-" + s.id, s.name, i === this.at, (cx) => { this.at = i; this.enter(cx); })
         .child(div().text_size(11).text_color(t.dim).child(`${s.tabs.length} ${s.tabs.length === 1 ? "tab" : "tabs"}`));
     return root
       .child(title(`Move «${this.src.tab_name}» from «${this.src.space_name}» to…`))
       .child(h_flex().h(36).flex_none().px(10).items_center().rounded(9).border_1().border_color(t.accent).bg(t.background)
         .child(Input.new(this.input).flex_1().h_full().text_size(12.8).text_color(t.foreground)))
-      .child(list.length ? v_flex().id("mt-list").gap(2).children(list.map(row)) : line("No space matches."))
+      .child(list.length ? v_flex().id("mt-list").gap(2).children(list.map(space)) : line("No space matches."))
       .when(!!this.confirm, (el) => el.child(line(
         `«${this.src.space_name}» has no other tab and will close. Press Enter again to move the tab and close the space.`,
         t.blocked,
