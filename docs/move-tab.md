@@ -4,6 +4,8 @@ A [Herdr](https://herdr.dev) mod: `Cmd+Shift+M` moves the tab you are looking at
 
 The tab keeps its name and lands as the last tab of the space you pick. Herdr then shows that space, with the moved tab active.
 
+![The tab menu with "Move to space ▸" and the list of spaces beside it](../mods/move-tab/preview.png)
+
 Herdr has no built-in way to move a tab to another space yet: `tab.move` only reorders tabs inside one space. The request is open: [herdrdev/herdr-app#192](https://github.com/herdrdev/herdr-app/issues/192).
 
 ## Contents
@@ -12,9 +14,8 @@ Paths are relative to the root of the [herdr-mods](../README.md) repo.
 
 | Path | What it is |
 |---|---|
-| `mods/move-tab/` | The mod: `mod.json`, `main.js` (the popup) and `move.js` (the move). |
+| `mods/move-tab/` | The mod: `mod.json`, `main.js` (the popup) and `move.js` (the move). Also [`RECIPE.md`](../mods/move-tab/RECIPE.md), a brief to build the mod from scratch, and `preview.png`, for the [Herdr mod gallery](https://herdr.dev/mods). |
 | `keys.json` | The keys of both mods in this repo; this mod uses `cmd-shift-m`. |
-| [`docs/move-tab-recipe.md`](move-tab-recipe.md) | A brief to build the mod from scratch. |
 | `overrides/` | Repo tooling for the optional right-click menu: `apply.mjs` (build, check, remove), `patches.mjs` (the anchors), `move-tab-menu.js` (the menu rows). |
 | `test/live.mjs` | A test that moves tabs in the running app, in spaces it makes and closes itself. |
 | `test/overrides.mjs` | Offline tests of the right-click menu and of `apply.mjs`, in temporary Herdr homes. |

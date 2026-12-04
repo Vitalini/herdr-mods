@@ -3,7 +3,7 @@
 A [Herdr](https://herdr.dev) mod: `Cmd+Shift+T` reopens the tab you closed last, in the same space, with the same name and folder.
 If that tab ran Claude Code, the new tab gets `claude --resume <session-id>` typed in, so the same session continues.
 
-![Reopen closed tab](reopen-tab-preview.png)
+![Reopen closed tab](../mods/reopen-tab/preview.png)
 
 Each further press reopens the tab closed before that one. The mod keeps the last 20 closed tabs.
 
@@ -15,9 +15,8 @@ Paths are relative to the root of the [herdr-mods](../README.md) repo.
 
 | Path | What it is |
 |---|---|
-| `mods/reopen-tab/` | The mod: `mod.json` and `main.js`. |
+| `mods/reopen-tab/` | The mod: `mod.json` and `main.js`. Also [`RECIPE.md`](../mods/reopen-tab/RECIPE.md), a brief to build the mod from scratch, and `preview.png`, for the [Herdr mod gallery](https://herdr.dev/mods). |
 | `keys.json` | The keys of both mods in this repo; this mod uses `cmd-shift-t`. |
-| [`docs/reopen-tab-recipe.md`](reopen-tab-recipe.md) | A brief to build the mod from scratch. |
 | [`extras/claude-code/hc-resume-report.sh`](../extras/claude-code/hc-resume-report.sh) | The Claude Code hook that makes the resume command available. |
 
 ## Install

@@ -1,6 +1,8 @@
 # Move tab to space
 
-`Cmd+Shift+M` opens a popup that lists the other spaces. Picking one moves the active tab there. The program in the tab keeps running (same terminal, same process), the tab keeps its name and lands last in the picked space, and Herdr shows that space with the tab active.
+`Cmd+Shift+M` opens a popup that lists the other spaces. Picking one moves the active tab there. The program in the tab keeps running (same terminal, same process), the tab keeps its name and lands last in the picked space, and Herdr shows that space with the tab active. An optional row in the tab's right-click menu, "Move to space ▸", opens the list of spaces beside the menu.
+
+![Move tab to space](preview.png)
 
 ## What you see
 

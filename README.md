@@ -12,12 +12,12 @@ Mods for [Herdr](https://herdr.dev), the terminal app. Each mod is one folder un
 
 | Path | What it is |
 |---|---|
-| `mods/move-tab/`, `mods/reopen-tab/`, `mods/jira-pane-links/` | The mods. Each folder is what you copy into `~/.config/herdr-app/mods/`. |
+| `mods/move-tab/`, `mods/reopen-tab/`, `mods/jira-pane-links/` | The mods. Each folder is what you copy into `~/.config/herdr-app/mods/`. `move-tab` and `reopen-tab` also hold a `RECIPE.md` (a brief to build the mod from scratch) and a `preview.png`; Herdr ignores both. |
 | `keys.json` | The key bindings of `move-tab` and `reopen-tab`, as an example. |
 | `overrides/` | Repo tooling: a script that builds patched copies of Herdr's shipped mods. Today it adds the right-click row of `move-tab`. |
 | `extras/claude-code/` | The Claude Code hook that `reopen-tab` uses for `claude --resume`. |
 | `test/` | Tests for `move-tab`, `jira-pane-links` and `overrides/`. |
-| `docs/` | One guide per mod. Build recipes exist for `move-tab` and `reopen-tab` only. |
+| `docs/` | One guide per mod. |
 
 ## Requirements
 
