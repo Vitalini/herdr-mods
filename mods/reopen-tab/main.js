@@ -7,6 +7,10 @@ import {
 const STACK = "reopen-tab.stack";
 const CAP = 20;
 const MOVE_WAIT_MS = 1500;
+// A tab recorded while its terminal still ran leaves the stack again if that terminal shows up in a tab this soon (a slow move).
+const LATE_MS = 600000;
+// The longest a reopen waits for held and late tabs to be decided.
+const SETTLE_MS = 5000;
 const HOST = { mod: "reopen-tab", kind: "window", key: "reopen-tab", keep: true, frame: "none", width: 2, height: 2, at: { x: 0, y: 0 }, props: { role: "host" } };
 
 const stack = () => (Array.isArray(shared(STACK)) ? shared(STACK) : []);
@@ -76,6 +80,8 @@ export default class ReopenTab extends View {
     this.restored = new Map();
     this.prev = null;
     this.held = [];
+    this.late = [];
+    this.unsaved = [];
     cx.spawn(async () => {
       await this.readResume();
       await prune().catch(() => {});
@@ -182,39 +188,65 @@ export default class ReopenTab extends View {
     await hc(["send", made.terminal, e.resume_argv.map(quote).join(" ")]);
   }
 
-  // Entries of tabs closed since the last look; a gone tab whose terminal still runs may be moving (park, then keep), so it waits for that terminal to show up in a tab.
-  closed() {
+  // Tabs gone since the last look: { closed, moved } entries. A gone tab whose terminal still runs may be moving (park, then keep), so it waits for that terminal to show up in a tab.
+  decide() {
     const snap = snapshot();
-    if (!snap) return [];
+    if (!snap) return { closed: [], moved: [] };
     const now = Date.now();
     for (const [id, t] of this.prev ?? []) {
       if (!snap.has(id)) this.held.push({ at: now, terminals: t.panes.map((p) => p.terminal), entry: this.entry(t) });
     }
     this.prev = snap;
-    if (!this.held.length) return [];
+    if (!this.held.length && !this.late.length) return { closed: [], moved: [] };
     const shown = new Set(panes().map((p) => p.terminal));
     const live = new Set(terminals().map((t) => t.address));
     const closed = [];
-    this.held = this.held.filter((h) => {
-      if (h.terminals.some((a) => shown.has(a))) return false;
-      if (now - h.at < MOVE_WAIT_MS && h.terminals.some((a) => live.has(a))) return true;
-      if (h.entry.folder) closed.push(h.entry);
+    const moved = [];
+    this.late = this.late.filter((h) => {
+      if (!h.terminals.some((a) => shown.has(a))) return now - h.at < LATE_MS && h.terminals.some((a) => live.has(a));
+      moved.push(h.entry);
       return false;
     });
-    return closed;
+    this.held = this.held.filter((h) => {
+      if (h.terminals.some((a) => shown.has(a))) return false;
+      const running = h.terminals.some((a) => live.has(a));
+      if (now - h.at < MOVE_WAIT_MS && running) return true;
+      if (h.entry.folder) {
+        closed.push(h.entry);
+        if (running) this.late.push(h);
+      }
+      return false;
+    });
+    return { closed, moved };
   }
 
-  // Redraws stop while the window is hidden, so a timer checks too.
+  record({ closed, moved }) {
+    this.push(closed);
+    if (!moved.length) return;
+    const same = (a, b) => a.closed_at === b.closed_at && a.space_name === b.space_name && a.tab_name === b.tab_name;
+    setShared(STACK, stack().filter((e) => !moved.some((m) => same(m, e))));
+  }
+
+  // Redraws stop while the window is hidden, so a timer checks too; the write waits for a task, and a reopen flushes it first.
   diff(cx) {
-    const closed = this.closed();
-    if (closed.length) cx.spawn(async () => this.push(closed));
+    const seen = this.decide();
+    if (!seen.closed.length && !seen.moved.length) return;
+    this.unsaved.push(seen);
+    cx.spawn(async () => this.flush());
   }
 
-  // Decides every held tab first, so a reopen right after a close gets that tab.
+  flush() {
+    for (const seen of this.unsaved.splice(0)) this.record(seen);
+  }
+
+  // Decides the held tabs, and for a few seconds the late ones, so a reopen during a close or a move gets the right tab.
   async settle(cx) {
+    const until = Date.now() + SETTLE_MS;
     for (;;) {
-      this.push(this.closed());
-      if (!this.held.length) return;
+      this.flush();
+      this.record(this.decide());
+      const now = Date.now();
+      if (now > until || (!this.held.length && !this.late.some((h) => now - h.at < SETTLE_MS))) return;
       await cx.sleep(100);
     }
   }

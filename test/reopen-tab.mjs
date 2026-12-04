@@ -39,13 +39,26 @@ function host() {
     panes: ["1", "2", "3"].map((n) => ({ pane: `p${n}`, tab: `t${n}`, terminal: `term${n}`, cwd: `/w/${n}` })),
     props: { role: "host", overlay: "o1" },
   });
-  const cx = { spawn: (fn) => { fn(cx); }, timer: { every() {} }, sleep: async (ms = 0) => { clock.now += ms; } };
+  // Changes a test schedules with `later` happen when a wait of the view passes their time.
+  const due = [];
+  const cx = {
+    spawn: (fn) => { fn(cx); },
+    timer: { every() {} },
+    sleep: async (ms = 0) => {
+      clock.now += ms;
+      for (const e of due.filter((d) => d.at <= clock.now)) {
+        due.splice(due.indexOf(e), 1);
+        e.fn();
+      }
+    },
+  };
   const view = new ReopenTab();
   view.init({}, cx);
   const look = () => view.render(cx);
   look();
   return {
     look,
+    later(ms, fn) { due.push({ at: clock.now + ms, fn }); },
     // The tab goes; its terminal keeps running without a pane (terminal.park).
     park(n) {
       for (const s of fake.app.spaces) s.tabs = s.tabs.filter((t) => t.id !== `t${n}`);
@@ -109,19 +122,66 @@ await test("a tab closed while another one is being moved is recorded; the moved
   assert.deepEqual(h.names(), ["two"]);
 });
 
-await test("a reopen right after a close reopens that tab, also while its terminal is still ending", async () => {
-  const h = host();
+// The stack holds one older entry "old"; tab.new and space.new calls are recorded in `made`.
+function withOld() {
   fake.app.shared.set("reopen-tab.stack", [{ closed_at: 1, space_id: "s2", space_name: "Beta", space_named: true, tab_name: "old", tab_named: true, folder: "/w/old", resume_argv: null, panes_total: 1 }]);
   const made = [];
   fake.app.exec = async (cmd, args) => {
     if (cmd === "herdr-app") made.push(args);
     return { code: cmd === "/bin/sh" ? 1 : 0, stdout: "{}", stderr: "" };
   };
+  return made;
+}
+const namesMade = (made) => made.map((a) => a[a.indexOf(a.includes("--tab") ? "--tab" : "--name") + 1]);
+
+await test("a reopen right after a close reopens that tab, also while its terminal is still ending", async () => {
+  const h = host();
+  const made = withOld();
   h.park(2);
+  h.later(2000, () => h.close(2));
   fake.app.command("reopen");
   await settled();
-  assert.deepEqual(made.map((a) => a[a.indexOf("--name") + 1]), ["two"]);
+  assert.deepEqual(namesMade(made), ["two"]);
   assert.deepEqual(h.names(), ["old"]);
+});
+
+await test("a move slower than the wait is recorded, then taken off the stack when its terminal shows up in a tab", () => {
+  const h = host();
+  fake.app.shared.set("reopen-tab.stack", [{ closed_at: 1, space_id: "s2", space_name: "Beta", space_named: true, tab_name: "old", tab_named: true, folder: "/w/old", resume_argv: null, panes_total: 1 }]);
+  h.park(1);
+  h.look();
+  clock.now += 2000;
+  h.look();
+  assert.deepEqual(h.names(), ["old", "one"]);
+  clock.now += 10000;
+  h.keep(1);
+  h.look();
+  assert.deepEqual(h.names(), ["old"]);
+});
+
+await test("a reopen during a slow move waits for it and reopens the tab closed before", async () => {
+  const h = host();
+  const made = withOld();
+  h.park(1);
+  h.look();
+  clock.now += 2000;
+  h.look();
+  h.later(1000, () => h.keep(1));
+  fake.app.command("reopen");
+  await settled();
+  assert.deepEqual(namesMade(made), ["old"]);
+  assert.deepEqual(h.names(), []);
+});
+
+await test("a reopen does not wait for ever while the layout is not ready", async () => {
+  const h = host();
+  const made = withOld();
+  h.park(2);
+  h.look();
+  fake.app.spaces = [];
+  fake.app.command("reopen");
+  await settled();
+  assert.deepEqual(namesMade(made), ["old"]);
 });
 
 console.log(failures.length ? `FAIL ${failures.length} of ${passed + failures.length}` : `PASS ${passed} tests`);
