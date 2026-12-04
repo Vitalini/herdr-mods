@@ -9,13 +9,13 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync,
+  cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { registerHooks } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { menuEntries, RUNNER } from "../mods/move-tab/move.js";
+import { menuEntries, RUNNER, runnerArgs } from "../mods/move-tab/move.js";
 import { fnv, layoutFingerprints } from "../overrides/apply.mjs";
 import { MENU_HUNKS, TABBAR_ANCHOR } from "../overrides/patches.mjs";
 import * as fake from "./fake-app.mjs";
@@ -356,6 +356,87 @@ await test("runner: a terminal that ended is reported, not waited for", () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /term2 has ended/);
   assert.deepEqual(records(), ["failed"]);
+});
+
+await test("runner: names and ids with quotes, $(), backticks, ;, newlines and a leading - run nothing and move as asked", () => {
+  const hit = join(RUN_DIR, "hit");
+  const evil = (tag) => `-${tag} "q" 'q' $(touch ${hit}-${tag}-a) \`touch ${hit}-${tag}-b\` ; touch ${hit}-${tag}-c \\ $HOME\nline2 | & > ${hit}-${tag}-d`;
+  // Herdr ids are [a-z0-9]; these add the shell characters that fit in a JSON string and a file name.
+  const id = (base) => `${base}-$(touch hit-id)\`touch hit-id2\`;&|*?~`;
+  const [T, A, B] = ["-" + id("t"), id("spA"), id("spB")];
+  window();
+  const s = stateNow();
+  s.spaces[0].id = A;
+  s.spaces[1].id = B;
+  s.spaces[0].tabs[1].terminals[0].terminal = T;
+  s.shown = A;
+  s.live = ["term1", T, "term3"];
+  writeFileSync(STATE, JSON.stringify(s));
+  const source = { terminal: T, space: A, tab_named: true, tab_name: evil("tab"), pane_name: evil("pane") };
+  const r = spawnSync("/bin/sh", runnerArgs("move", source, B), {
+    cwd: RUN_DIR, encoding: "utf8", env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, FAKE_HERDR_STATE: STATE, HERDR_MOVE_TAB_DIR: RECORDS },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(readdirSync(RUN_DIR).filter((f) => f.startsWith("hit")), [], "no command in a name or id ran");
+  const at = whereIs(T);
+  assert.equal(at.space, B);
+  assert.equal(at.tab.name, evil("tab"), "the tab keeps its exact name");
+  const pane = stateNow().sent.find(([n]) => n === "pane.rename")[1];
+  assert.deepEqual(pane, { pane: at.tab.terminals[0].pane, name: evil("pane") });
+  assert.deepEqual(records(), []);
+});
+
+await test("runner: ids of another machine (machine/id) move and land in the target", () => {
+  window();
+  const s = stateNow();
+  for (const sp of s.spaces) {
+    sp.id = `box/${sp.id}`;
+    for (const t of sp.tabs) { t.id = `box/${t.id}`; for (const x of t.terminals) { x.terminal = `box/${x.terminal}`; x.pane = `box/${x.pane}`; } }
+  }
+  s.shown = "box/spA";
+  s.live = s.live.map((t) => `box/${t}`);
+  writeFileSync(STATE, JSON.stringify(s));
+  const r = runner("move", "box/term2", "box/spA", "box/spB", '"two"', "");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(whereIs("box/term2").space, "box/spB");
+  assert.deepEqual(records(), []);
+});
+
+await test("runner: a park that fails moves nothing and leaves a note for the popup", () => {
+  window({ fail: { "terminal.park": 1 } });
+  const r = runner("move", "term2", "spA", "spB", '"two"', "");
+  assert.equal(r.status, 1);
+  assert.equal(whereIs("term2").space, "spA");
+  assert.match(runner("sweep").stdout, /^Nothing was moved: .*terminal\.park failed/);
+  assert.deepEqual(records(), []);
+});
+
+await test("runner: a terminal that never gets a pane is tried by three sweeps, then left to its note", () => {
+  window({ fail: { "terminal.keep": 99 } });
+  runner("move", "term2", "spA", "spB", '"two"', "");
+  runner("sweep");
+  assert.ok(records().includes("term2.lock"));
+  runner("sweep");
+  assert.deepEqual(records(), [], "the third try drops the record");
+  assert.equal(runner("sweep").stdout, "");
+});
+
+await test("runner: its default folder is per user, made 700, and a symlink there is refused", () => {
+  const tmp = join(RUN_DIR, "tmpdir");
+  mkdirSync(tmp);
+  const env = { ...process.env, PATH: `${BIN}:${process.env.PATH}`, FAKE_HERDR_STATE: STATE, TMPDIR: tmp };
+  delete env.HERDR_MOVE_TAB_DIR;
+  const dir = join(tmp, `herdr-move-tab-${process.getuid()}`);
+  window();
+  assert.equal(spawnSync("/bin/sh", ["-c", RUNNER, "move-tab", "sweep"], { env }).status, 0);
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  rmSync(dir, { recursive: true });
+  mkdirSync(join(tmp, "elsewhere"));
+  symlinkSync(join(tmp, "elsewhere"), dir);
+  const r = spawnSync("/bin/sh", ["-c", RUNNER, "move-tab", "sweep"], { env, encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /not a folder of this user/);
+  assert.deepEqual(stateNow().sent, []);
 });
 
 rmSync(RUN_DIR, { recursive: true, force: true });
