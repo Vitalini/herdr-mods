@@ -1,7 +1,8 @@
 // The "Move to space ▸" row of Herdr's tab right-click menu and the space list it opens.
 // overrides/apply.mjs copies this file and move.js into the generated menu mod, which adds
-// moveItems() to its tab items, shows spaceItems() for its "move-tab" kind, and calls
-// openMove() when one of these rows is chosen.
+// moveItems() to its tab items, shows spaceItems() for its "move-tab" kind, calls openMove()
+// when one of these rows is chosen, hoverMove() when the pointer enters or leaves a row, and
+// moveIcon() for the icon of these rows.
 
 import { spaces, openOverlay, notify, updates, shared, setShared, checking } from "herdr";
 import { menuEntries } from "./move.js";
@@ -30,22 +31,42 @@ export function moveItems(target) {
   return menuEntries(spaces(), target?.id).length ? [["Move to space ▸", "move-tab", { tab: target.id, list: true }]] : [];
 }
 
-// The space list: one row per other space, capped, "More…" last.
+// The space list: "‹ Back" to the tab menu, then one row per other space, capped, "More…" last.
 export function spaceItems(target) {
-  return menuEntries(spaces(), target?.id).map((e) => [e.label, "move-tab", e.args]);
+  const rows = menuEntries(spaces(), target?.id).map((e) => [e.label, "move-tab", e.args]);
+  return rows.length ? [["‹ Back", "move-tab", { tab: target.id, back: true }], ...rows] : [];
+}
+
+// Icons from Herdr's own set: a folder for a space, a left chevron for Back, a search glass
+// for "More…" (it opens the picker).
+export function moveIcon(args) {
+  const name = args?.back ? "chevron-left" : args?.to || args?.list ? "folder" : "search";
+  return `mods/workspace-chrome/${name}.svg`;
 }
 
 // Herdr's menu draws 31 px rows inside 5 px padding.
 const ROW = 31, PAD = 10;
+// How long the pointer rests on "Move to space ▸" before the list opens.
+export const HOVER_MS = 300;
 
-// `list` opens the space list as a second menu at the pointer, next to the clicked row.
+// `list` opens the space list and `back` the tab menu, each as a menu at the pointer.
 // Otherwise the move-tab popup runs the move (`to`) or its picker: the menu closes before a
 // move could finish.
 export function openMove(args) {
   if (args.list) {
     const rows = spaceItems({ id: args.tab }).length;
     openOverlay({ mod: MENU, kind: "popup", width: 200, height: rows * ROW + PAD, props: { tab: "move-tab", target: { id: args.tab } } });
+  } else if (args.back) {
+    const space = spaces().find((s) => s.tabs.some((t) => t.id === args.tab));
+    openOverlay({ mod: MENU, kind: "popup", width: 200, props: { tab: "tab", target: { id: args.tab, space: space?.id } } });
   } else {
     openOverlay({ mod: "move-tab", kind: "popup", at: "top", offset: 40, width: 520, height: 0.6, props: args });
   }
+}
+
+// Resting on "Move to space ▸" for HOVER_MS runs `open` (the menu's own choose); leaving the
+// row first, or entering another, cancels it. `menu` is the menu view that holds the timer.
+export function hoverMove(menu, item, hovered, cx, open) {
+  menu.moveHover?.cancel();
+  menu.moveHover = hovered && item[1] === "move-tab" && item[2]?.list ? cx.timer.after(HOVER_MS, () => open()) : null;
 }

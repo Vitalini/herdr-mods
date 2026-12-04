@@ -58,7 +58,7 @@ Note: after any edit, Herdr treats `keys.json` as yours and stops adding new def
 
 ## Right-click menu (optional)
 
-Right-click a tab: the menu has one more row, **Move to space ▸**. Click it (hovering does not open it) and a second menu opens at the pointer with the other spaces on the same machine. Click a space and that tab moves there, also when it is not the active tab. The list shows up to 7 spaces; with more, its last row **More…** opens the `Cmd+Shift+M` popup for that tab. The same rules apply: a tab with splits is not moved (a toast says why), and the last tab of a space asks first ("Move and close «Space»").
+Right-click a tab: the menu has one more row, **Move to space ▸**. Click it, or rest the pointer on it for 300 ms, and a second menu opens at the pointer with the other spaces on the same machine. Its first row, **‹ Back**, opens the tab menu again. Click a space and that tab moves there, also when it is not the active tab. The list shows up to 7 spaces; with more, its last row **More…** opens the `Cmd+Shift+M` popup for that tab. The same rules apply: a tab with splits is not moved (a toast says why), and the last tab of a space asks first ("Move and close «Space»").
 
 Herdr's tab menu is fixed and mods cannot add rows to it yet ([herdrdev/herdr-app#1596](https://github.com/herdrdev/herdr-app/issues/1596)). So a script copies three of Herdr's own installed files under new names, patches them, and switches the window to the copy of the layout:
 
