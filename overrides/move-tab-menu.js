@@ -1,11 +1,11 @@
 // The "Move to space ▸" row of Herdr's tab right-click menu and the space list it opens.
 // overrides/apply.mjs copies this file and move.js into the generated menu mod, which adds
 // moveItems() to its tab items, shows spaceItems() for its "move-tab" kind, calls openMove()
-// when one of these rows is chosen, hoverMove() when the pointer enters or leaves a row, and
-// moveIcon() for the icon of these rows.
+// when one of these rows is chosen, hoverMove() when the pointer enters or leaves a row,
+// moveIcon() for the icon of these rows, and chooseOnce() first in its choose().
 
-import { spaces, openOverlay, notify, updates, shared, setShared, checking } from "herdr";
-import { menuEntries } from "./move.js";
+import { spaces, panes, openOverlay, notify, exec, updates, shared, setShared, checking } from "herdr";
+import { inspect, menuEntries, runnerArgs, RUN_LIMIT } from "./move.js";
 
 // The build replaces this line with the Herdr version it built for.
 const STAMP = null;
@@ -49,9 +49,10 @@ const ROW = 31, PAD = 10;
 // How long the pointer rests on "Move to space ▸" before the list opens.
 export const HOVER_MS = 300;
 
-// `list` opens the space list and `back` the tab menu, each as a menu at the pointer.
-// Otherwise the move-tab popup runs the move (`to`) or its picker: the menu closes before a
-// move could finish.
+// `list` opens the space list and `back` the tab menu, each as a menu at the pointer. A space
+// (`to`) starts the move runner at once: the runner is its own process, so the menu closing
+// right after cannot stop it. A space's last tab asks first in the move-tab popup; "More…"
+// opens the popup's picker.
 export function openMove(args) {
   if (args.list) {
     const rows = spaceItems({ id: args.tab }).length;
@@ -59,9 +60,27 @@ export function openMove(args) {
   } else if (args.back) {
     const space = spaces().find((s) => s.tabs.some((t) => t.id === args.tab));
     openOverlay({ mod: MENU, kind: "popup", width: 200, props: { tab: "tab", target: { id: args.tab, space: space?.id } } });
+  } else if (args.to) {
+    const found = inspect(spaces(), panes(), args.tab);
+    const target = found.targets?.find((s) => s.id === args.to);
+    if (found.error || !target) notify({ title: "Move tab", body: found.error ?? "That space is gone.", level: "info" });
+    else if (found.source.last) openPopup(args);
+    else exec("/bin/sh", runnerArgs("move", found.source, target.id), RUN_LIMIT).catch(() => {});
   } else {
-    openOverlay({ mod: "move-tab", kind: "popup", at: "top", offset: 40, width: 520, height: 0.6, props: args });
+    openPopup(args);
   }
+}
+
+const openPopup = (args) =>
+  openOverlay({ mod: "move-tab", kind: "popup", at: "top", offset: 40, width: 520, height: 0.6, props: args });
+
+// A menu acts once: a hover timer that fires after a click (or Enter), or a second click,
+// would open a second list or start a second move.
+export function chooseOnce(menu) {
+  menu.moveHover?.cancel();
+  if (menu.moveChosen) return false;
+  menu.moveChosen = true;
+  return true;
 }
 
 // Resting on "Move to space ▸" for HOVER_MS runs `open` (the menu's own choose); leaving the

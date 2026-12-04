@@ -1,5 +1,6 @@
 // Offline tests of the right-click layer: `node test/overrides.mjs`.
-// Part 1 checks the menu rows helper and the popup's props mode against a fake app.
+// Part 1 checks the menu rows helper, the popup and the menu adapter against a fake app, and
+// the move runner (a shell script) against a fake herdr-app CLI.
 // Part 2 runs overrides/apply.mjs in temporary Herdr homes only, built from the installed
 // Herdr (read-only) and from Herdr's source tags v0.1.18 and v0.1.20 (HERDR_SRC, a clone of
 // herdrdev/herdr-app; skipped when unset). No shipped file is committed.
@@ -14,7 +15,7 @@ import { registerHooks } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { menuEntries } from "../mods/move-tab/move.js";
+import { menuEntries, RUNNER } from "../mods/move-tab/move.js";
 import { fnv, layoutFingerprints } from "../overrides/apply.mjs";
 import * as fake from "./fake-app.mjs";
 
@@ -114,11 +115,9 @@ function world() {
   };
 }
 
-// Opens the popup the way Herdr would and waits for its async work. `again`: keep the fake
-// app as the last open left it (a second copy of the popup).
-async function open(props, again = false) {
-  if (again) fake.app.props = props;
-  else fake.reset({ ...world(), focused: { space: "s1", tab: "t1" }, props });
+// Opens the popup the way Herdr would and waits for its async work.
+async function open(props) {
+  fake.reset({ ...world(), focused: { space: "s1", tab: "t1" }, props });
   const work = [];
   const cx = {
     focus_handle: () => ({ focus() {} }),
@@ -134,65 +133,61 @@ async function open(props, again = false) {
   return { view, cx, settle, text: () => fake.textOf(view.render(cx).node) };
 }
 
-// Where a terminal's tab is now: [space name, tab index, tab].
-function placeOf(terminal) {
-  const pane = fake.app.panes.find((p) => p.terminal === terminal);
-  for (const s of fake.app.spaces) {
-    const i = s.tabs.findIndex((t) => t.id === pane?.tab);
-    if (i >= 0) return [s.name, i, s.tabs[i]];
-  }
-  return null;
-}
-
-await test("popup with a tab and a target moves that tab at once and closes", async () => {
+await test("popup with a tab and a target starts the runner for that tab and closes, with nothing in between", async () => {
   const { text } = await open({ tab: "t2", to: "s2", overlay: "o1" });
-  const [where, i, t] = placeOf("term2");
-  assert.equal(where, "Beta");
-  assert.equal(i, 2, "lands last");
-  assert.equal(t.name, "two");
+  assert.deepEqual(fake.moves(), [["term2", "s1", "s2", '"two"', ""]]);
   assert.deepEqual(fake.app.closed, ["o1"]);
   assert.equal(fake.app.toasts.length, 0);
-  assert.ok(text().includes("Moving to «Beta»"));
+  assert.ok(!text().includes("Moving"), "no status view");
+  assert.ok(fake.app.runs.every((r) => r.opts?.timeout >= 60000), "the runner is not cut off at exec's 30 s default");
+});
+
+await test("an unnamed tab moves as unnamed; a named pane keeps its name", async () => {
+  fake.reset({ ...world(), props: null });
+  const w = world();
+  w.spaces[0].tabs[1] = { id: "t2", name: "2", named: false };
+  w.panes[1].name = "logs";
+  fake.reset({ ...w, focused: { space: "s1", tab: "t1" }, props: { tab: "t2", to: "s2", overlay: "o1" } });
+  const view = new MoveTab();
+  view.init(null, { focus_handle: () => ({ focus() {} }), spawn() {}, notify() {} });
+  assert.deepEqual(fake.moves(), [["term2", "s1", "s2", '""', '"logs"']]);
 });
 
 await test("popup refuses a split tab with a toast and closes", async () => {
   await open({ tab: "t4", to: "s1", overlay: "o1" });
-  assert.deepEqual(fake.app.sent, []);
+  assert.deepEqual(fake.moves(), []);
   assert.match(fake.app.toasts[0]?.body ?? "", /one terminal pane/);
   assert.deepEqual(fake.app.closed, ["o1"]);
 });
 
 await test("popup asks before moving a space's last tab; Esc cancels", async () => {
   const { view, cx, text } = await open({ tab: "t5", to: "s1", overlay: "o1" });
-  assert.deepEqual(fake.app.sent, []);
+  assert.deepEqual(fake.moves(), []);
   assert.ok(text().includes("«Gamma» has no other tab and will close."));
   assert.ok(text().includes("Move and close «Gamma»"));
   assert.ok(text().includes("Cancel"));
   view.key({ key: "escape" }, cx);
-  assert.deepEqual(fake.app.sent, []);
+  assert.deepEqual(fake.moves(), []);
   assert.deepEqual(fake.app.closed, ["o1"]);
 });
 
 await test("popup moves the last tab after Enter", async () => {
-  const { view, cx, settle } = await open({ tab: "t5", to: "s1", overlay: "o1" });
+  const { view, cx } = await open({ tab: "t5", to: "s1", overlay: "o1" });
   view.key({ key: "enter" }, cx);
-  await settle();
-  assert.equal(placeOf("term5")[0], "Alpha");
-  assert.ok(!fake.app.spaces.some((s) => s.name === "Gamma"), "the source space closed");
+  assert.deepEqual(fake.moves(), [["term5", "s3", "s1", '"five"', ""]]);
   assert.deepEqual(fake.app.closed, ["o1"]);
 });
 
 await test("popup moves the last tab after a click on the confirm row", async () => {
-  const { view, cx, settle } = await open({ tab: "t5", to: "s1", overlay: "o1" });
+  const { view, cx } = await open({ tab: "t5", to: "s1", overlay: "o1" });
   fake.findClick(view.render(cx).node, "Move and close")(null, cx);
-  await settle();
-  assert.equal(placeOf("term5")[0], "Alpha");
+  assert.deepEqual(fake.moves(), [["term5", "s3", "s1", '"five"', ""]]);
 });
 
 await test("popup with only a tab is the picker for that tab, not the focused one", async () => {
   const { view, text } = await open({ tab: "t2", overlay: "o1" });
   assert.equal(view.src.tab, "t2");
-  assert.deepEqual(fake.app.sent, []);
+  assert.deepEqual(fake.moves(), []);
   assert.ok(text().includes("Move «two» from «Alpha» to…"));
   assert.deepEqual(view.targets().map((s) => s.name), ["Beta", "Gamma"]);
 });
@@ -213,7 +208,7 @@ await test("a picker row click on a last tab asks first; a double click does not
   const click = fake.findClick(view.render(cx).node, "Alpha");
   click(null, cx);
   click(null, cx);
-  assert.deepEqual(fake.app.sent, []);
+  assert.deepEqual(fake.moves(), []);
   assert.ok(text().includes("Move and close «Gamma»"));
 });
 
@@ -222,57 +217,147 @@ await test("a tab that became its space's last one since the popup opened asks f
   fake.app.spaces[0].tabs = fake.app.spaces[0].tabs.filter((t) => t.id !== "t2");
   fake.app.panes = fake.app.panes.filter((p) => p.tab !== "t2");
   view.enter(cx);
-  assert.deepEqual(fake.app.sent, []);
+  assert.deepEqual(fake.moves(), []);
   assert.ok(text().includes("«Alpha» has no other tab and will close."));
 });
 
-const PENDING = "move-tab.pending";
-
-await test("a keep that fails once is tried again and the tab lands", async () => {
-  fake.reset({ ...world(), props: null });
-  fake.app.fail["terminal.keep"] = 1;
-  const { settle } = await open({ tab: "t2", to: "s2", overlay: "o1" }, true);
-  await settle();
-  assert.equal(placeOf("term2")?.[0], "Beta");
-  assert.equal(placeOf("term2")[2].name, "two");
-  assert.equal(fake.app.shared.get(PENDING), null);
-  assert.equal(fake.app.toasts.length, 0);
+await test("every open runs a sweep; failures it prints become toasts, and a plain open then closes", async () => {
+  const work = [];
+  const cx = { focus_handle: () => ({ focus() {} }), spawn: (fn) => work.push(fn(cx)), sleep: async () => {}, notify() {} };
+  fake.reset({ ...world(), focused: { space: "s1", tab: "t1" }, props: { overlay: "o9" } });
+  fake.app.failures = "Terminal term2 has ended.\n";
+  new MoveTab().init(null, cx);
+  while (work.length) await work.shift();
+  assert.deepEqual(fake.app.runs.map((r) => r.args[0]), ["sweep"]);
+  assert.equal(fake.app.toasts[0]?.body, "Terminal term2 has ended.");
+  assert.equal(fake.app.toasts[0]?.level, "error");
+  assert.deepEqual(fake.app.closed, ["o9"]);
 });
 
-await test("a keep that keeps failing names the terminal and the command; the next open finishes the move", async () => {
-  fake.reset({ ...world(), props: null });
-  fake.app.fail["terminal.keep"] = 2;
-  await open({ tab: "t2", to: "s2", overlay: "o1" }, true);
-  assert.equal(placeOf("term2"), null, "parked");
-  assert.match(fake.app.toasts[0]?.body ?? "", /term2.*herdr-app do terminal\.keep/s);
-  assert.equal(fake.app.shared.get(PENDING)?.at, 0, "the record stays, marked as not running");
-  fake.app.toasts = [];
-  await open({ overlay: "o2" }, true);
-  assert.equal(placeOf("term2")?.[0], "Beta");
-  assert.equal(placeOf("term2")[2].name, "two");
-  assert.equal(fake.app.shared.get(PENDING), null);
-  assert.match(fake.app.toasts[0]?.title ?? "", /Finished an interrupted move/);
+// ---- the runner, against a fake herdr-app ----
+
+const RUN_DIR = realpathSync(mkdtempSync(join(tmpdir(), "move-tab-runner-")));
+const BIN = join(RUN_DIR, "bin");
+mkdirSync(BIN);
+writeFileSync(join(BIN, "herdr-app"), `#!/bin/sh\nexec "${process.execPath}" "${fileURLToPath(new URL("./fake-herdr-app.mjs", import.meta.url))}" "$@"\n`, { mode: 0o755 });
+const STATE = join(RUN_DIR, "state.json");
+const RECORDS = join(RUN_DIR, "records");
+
+// Alpha: two tabs (tb2 is unnamed "2"); Beta: one tab. term2 runs in tb2.
+function window(extra = {}) {
+  rmSync(RECORDS, { recursive: true, force: true });
+  const state = {
+    spaces: [
+      { id: "spA", name: "Alpha", tabs: [{ id: "tb1", name: "one", terminals: [{ terminal: "term1", pane: "p1" }] }, { id: "tb2", name: "2", terminals: [{ terminal: "term2", pane: "p2" }] }] },
+      { id: "spB", name: "Beta", tabs: [{ id: "tb3", name: "three", terminals: [{ terminal: "term3", pane: "p3" }] }] },
+    ],
+    shown: "spA", live: ["term1", "term2", "term3"], fail: {}, seq: 0, sent: [], ...extra,
+  };
+  writeFileSync(STATE, JSON.stringify(state));
+}
+const runner = (...args) => spawnSync("/bin/sh", ["-c", RUNNER, "move-tab", ...args], {
+  encoding: "utf8", env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, FAKE_HERDR_STATE: STATE, HERDR_MOVE_TAB_DIR: RECORDS },
+});
+const stateNow = () => JSON.parse(readFileSync(STATE, "utf8"));
+const whereIs = (terminal) => {
+  for (const s of stateNow().spaces) for (const [i, t] of s.tabs.entries()) {
+    if (t.terminals.some((x) => x.terminal === terminal)) return { space: s.id, index: i, tab: t };
+  }
+  return null;
+};
+const sentNames = () => stateNow().sent.map(([n]) => n);
+const records = () => (existsSync(RECORDS) ? readdirSync(RECORDS) : []);
+
+await test("runner: park, select, keep, names, select the tab; nothing left behind", () => {
+  window();
+  const r = runner("move", "term2", "spA", "spB", '""', '"logs"');
+  assert.equal(r.status, 0, r.stderr);
+  const at = whereIs("term2");
+  assert.equal(at.space, "spB");
+  assert.equal(at.index, 1, "lands last");
+  assert.equal(at.tab.name, "2", "unnamed again: called by its number");
+  assert.deepEqual(sentNames(), ["terminal.park", "space.select", "terminal.keep", "tab.rename", "pane.rename", "tab.select", "pane.focus"]);
+  assert.deepEqual(stateNow().sent[4][1], { pane: at.tab.terminals[0].pane, name: "logs" });
+  assert.deepEqual(records(), [], "no record, no lock, no failure note");
 });
 
-await test("a tab that landed without its name gets it back on the next open", async () => {
-  fake.reset({ ...world(), props: null });
-  fake.app.spaces[1].tabs.push({ id: "tx", name: "term2", named: true });
-  fake.app.spaces[0].tabs = fake.app.spaces[0].tabs.filter((t) => t.id !== "t2");
-  fake.app.panes.find((p) => p.terminal === "term2").tab = "tx";
-  fake.app.shared.set(PENDING, { terminal: "term2", from_space: "s1", to_space: "s2", tab_name: "two", tab_named: true, pane_name: null, at: 0 });
-  await open({ overlay: "o1" }, true);
-  assert.equal(placeOf("term2")[2].name, "two");
-  assert.equal(fake.app.shared.get(PENDING), null);
+await test("runner: a keep that fails in the target puts the tab back in the source space and says so", () => {
+  window({ fail: { "terminal.keep": 1 } });
+  const r = runner("move", "term2", "spA", "spB", '"two"', "");
+  assert.equal(r.status, 1);
+  assert.equal(whereIs("term2").space, "spA");
+  assert.equal(whereIs("term2").tab.name, "two");
+  assert.match(r.stderr, /back where it was/);
+  assert.ok(!sentNames().includes("mod.open"), "with its own folder the runner opens no popup");
+  assert.match(runner("sweep").stdout, /back where it was/, "the next sweep prints the note once");
+  assert.equal(runner("sweep").stdout, "");
 });
 
-await test("a record of a move still running is left alone, and no second move starts", async () => {
-  fake.reset({ ...world(), props: null });
-  fake.app.shared.set(PENDING, { terminal: "term3", from_space: "s2", to_space: "s1", tab_name: "three", tab_named: true, pane_name: null, at: Date.now() });
-  await open({ tab: "t2", to: "s2", overlay: "o1" }, true);
-  assert.deepEqual(fake.app.sent, []);
-  assert.match(fake.app.toasts[0]?.body ?? "", /term3 has not finished/);
-  assert.equal(fake.app.shared.get(PENDING).terminal, "term3");
+await test("runner: a target space that is gone also ends in the source space", () => {
+  window();
+  const r = runner("move", "term2", "spA", "spGone", '"two"', "");
+  assert.equal(r.status, 1);
+  assert.equal(whereIs("term2").space, "spA");
 });
+
+await test("runner: the last tab of a space moves (its space closes) and lands in the target", () => {
+  window();
+  const r = runner("move", "term3", "spB", "spA", '"three"', "");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(whereIs("term3").space, "spA");
+  assert.ok(!stateNow().spaces.some((s) => s.id === "spB"));
+});
+
+await test("runner: when target and source both refuse, the tab is shown in the space that is shown", () => {
+  window({ fail: { "terminal.keep": 2 } });
+  const r = runner("move", "term2", "spA", "spB", '"two"', "");
+  assert.equal(r.status, 1);
+  assert.ok(whereIs("term2"), "the terminal has a pane");
+});
+
+await test("runner: a terminal that never gets a pane is named, with the command that shows it", () => {
+  window({ fail: { "terminal.keep": 9 } });
+  const r = runner("move", "term2", "spA", "spB", '"two"', "");
+  assert.equal(r.status, 1);
+  assert.equal(whereIs("term2"), null);
+  assert.match(r.stderr, /term2 is running but has no pane.*herdr-app do terminal\.keep/s);
+  assert.deepEqual(records().sort(), ["failed", "term2.lock"], "the record stays for the next sweep");
+});
+
+await test("runner: a second request for a terminal that is being moved does nothing (hover and click)", () => {
+  window();
+  mkdirSync(join(RECORDS, "term2.lock"), { recursive: true });
+  writeFileSync(join(RECORDS, "term2.lock/pid"), String(process.pid));
+  const r = runner("move", "term2", "spA", "spB", '"two"', "");
+  assert.equal(r.status, 3);
+  assert.deepEqual(stateNow().sent, []);
+});
+
+await test("runner: a sweep finishes a move whose runner died, with the tab's names", () => {
+  window();
+  // The runner was killed after the park: the terminal has no pane, its record names a dead pid.
+  const s = stateNow();
+  s.spaces[0].tabs = s.spaces[0].tabs.filter((t) => t.id !== "tb2");
+  writeFileSync(STATE, JSON.stringify(s));
+  mkdirSync(join(RECORDS, "term2.lock"), { recursive: true });
+  writeFileSync(join(RECORDS, "term2.lock/pid"), "999999");
+  writeFileSync(join(RECORDS, "term2.lock/args"), ["term2", "spA", "spB", '"two"', ""].join("\n") + "\n");
+  const r = runner("sweep");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(whereIs("term2").space, "spB");
+  assert.equal(whereIs("term2").tab.name, "two");
+  assert.deepEqual(records(), []);
+});
+
+await test("runner: a terminal that ended is reported, not waited for", () => {
+  window({ live: ["term1", "term3"] });
+  const r = runner("move", "term2", "spA", "spB", '"two"', "");
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /term2 has ended/);
+  assert.deepEqual(records(), ["failed"]);
+});
+
+rmSync(RUN_DIR, { recursive: true, force: true });
 
 // ---- the menu adapter ----
 
@@ -283,7 +368,7 @@ await test("tab menu gets one move row whatever the number of spaces", () => {
   assert.deepEqual(menu.moveItems({ id: "t2", space: "s1" }), [["Move to space ▸", "move-tab", { tab: "t2", list: true }]]);
 });
 
-await test("the move row opens the space list next to it; a space row opens the popup", () => {
+await test("the move row opens the space list next to it; a space row starts the move with no popup", () => {
   fake.reset({ ...world(), focused: { space: "s1", tab: "t1" } });
   menu.openMove(menu.moveItems({ id: "t2", space: "s1" })[0][2]);
   const list = fake.app.overlays[0];
@@ -298,9 +383,26 @@ await test("the move row opens the space list next to it; a space row opens the 
   ]);
   assert.equal(list.height, rows.length * 31 + 10);
   menu.openMove(rows[2][2]);
-  assert.equal(fake.app.overlays[1].mod, "move-tab");
-  assert.deepEqual(fake.app.overlays[1].props, { tab: "t2", to: "s3" });
+  assert.equal(fake.app.overlays.length, 1, "no popup");
+  assert.deepEqual(fake.moves(), [["term2", "s1", "s3", '"two"', ""]]);
   assert.equal(fake.app.toasts.length, 0, "an unbuilt adapter never warns");
+});
+
+await test("a space row for a split tab says why with a toast; for a last tab it opens the popup to ask", () => {
+  fake.reset({ ...world(), focused: { space: "s1", tab: "t1" } });
+  menu.openMove({ tab: "t4", to: "s1" });
+  assert.match(fake.app.toasts[0]?.body ?? "", /one terminal pane/);
+  menu.openMove({ tab: "t5", to: "s1" });
+  assert.equal(fake.app.overlays[0].mod, "move-tab");
+  assert.deepEqual(fake.app.overlays[0].props, { tab: "t5", to: "s1" });
+  assert.deepEqual(fake.moves(), []);
+});
+
+await test("More… opens the popup's picker for the tab", () => {
+  fake.reset({ ...world(), focused: { space: "s1", tab: "t1" } });
+  menu.openMove({ tab: "t2" });
+  assert.equal(fake.app.overlays[0].mod, "move-tab");
+  assert.deepEqual(fake.app.overlays[0].props, { tab: "t2" });
 });
 
 await test("Back reopens the tab menu for the same tab; it is not one of the 8 capped rows", () => {
@@ -343,6 +445,16 @@ await test("resting on the move row opens the list after 300 ms; leaving first c
   menu.hoverMove(view, moveRow, true, cx, open);
   timers[1].fn();
   assert.equal(opened, 1);
+});
+
+await test("a menu chooses once: a click cancels the hover timer, and a second choice is ignored", () => {
+  const timers = [];
+  const cx = { timer: { after: (ms, fn) => { const t = { ms, fn, cancelled: false, cancel() { t.cancelled = true; } }; timers.push(t); return t; } } };
+  const view = {};
+  menu.hoverMove(view, ["Move to space ▸", "move-tab", { tab: "t2", list: true }], true, cx, () => {});
+  assert.equal(menu.chooseOnce(view), true, "the click");
+  assert.ok(timers[0].cancelled, "the pending hover cannot open a second list");
+  assert.equal(menu.chooseOnce(view), false, "a timer that fired anyway, or a second click");
 });
 
 // ---- overrides/apply.mjs in temporary homes ----
@@ -495,7 +607,7 @@ function buildCases(src) {
     assert.match(built.out, /written; Herdr is not running/, "no app on a temp home: no switch");
 
     const menuJs = read(home, "mods/menu-move-tab/main.js");
-    for (const part of ['import { moveItems, spaceItems, openMove, hoverMove, moveIcon } from "./move-tab-menu.js";', 'if (command === "move-tab") return moveIcon(args);', ".on_hover((on, cx) => hoverMove(this, it, on, cx, () => this.choose(i, cx)))", "...moveItems(tg), [\"Close\", \"tab.close\"", 'case "move-tab":\n      return spaceItems(tg);\n    case "space":', 'if (it[1] === "move-tab") openMove(it[2]); else if (it[1] === "worktree")']) {
+    for (const part of ['import { moveItems, spaceItems, openMove, hoverMove, moveIcon, chooseOnce } from "./move-tab-menu.js";', "choose(i, cx) {\n    if (!chooseOnce(this)) return;", 'if (command === "move-tab") return moveIcon(args);', ".on_hover((on, cx) => hoverMove(this, it, on, cx, () => this.choose(i, cx)))", "...moveItems(tg), [\"Close\", \"tab.close\"", 'case "move-tab":\n      return spaceItems(tg);\n    case "space":', 'if (it[1] === "move-tab") openMove(it[2]); else if (it[1] === "worktree")']) {
       assert.ok(once(menuJs, part), `menu clone has ${part} once`);
     }
     assert.ok(menuJs.startsWith(`// Generated by herdr-move-tab (overrides/apply.mjs) from Herdr ${src.version}, mod "menu"`));

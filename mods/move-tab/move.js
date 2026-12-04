@@ -1,26 +1,17 @@
 // Moves a tab's terminal to another space and keeps its program running.
-// Herdr has no tab.move into another space, so this chains three app commands:
+// Herdr has no tab.move into another space, so a move is three app commands:
 //   terminal.park  (the pane goes, the terminal keeps running in herdr-core)
 //   space.select   (show the target space)
 //   terminal.keep  (give the terminal a pane again: a new last tab in the shown space)
-// then puts the tab and pane names back. A pending record, saved before the park and
-// cleared at the end, lets recover() finish a move that was cut short.
+// and then the old tab and pane names.
 //
-// No `herdr` import: every effect comes in through `deps`, so the same code runs in the
-// mod and in the live test.
-//   run(name, args)  -> reply object; throws on error
-//   where(terminal)  -> { pane, tab } while the terminal has a pane, else null
-//   hasSpace(id)     -> whether that space exists
-//   alive(terminal)  -> whether the terminal is still running
-//   sleep(ms), load() -> record or null, save(record or null)
-
-const WAIT_MS = 5000;
-const POLL_MS = 100;
-// A record touched this recently belongs to a move that is still running (in another popup
-// copy): leave it alone. The longest gap between two touches is one WAIT_MS poll.
-const BUSY_MS = 15000;
-
-const keepCommand = (terminal) => `herdr-app do terminal.keep '${JSON.stringify({ terminal })}'`;
+// The steps run in RUNNER, a shell script that runs as its own process, not in a view. A
+// popup or a menu can close at any moment, and Herdr can drop a mod's pending host call
+// (an `exec` started from a promise chain that another view's render drained belongs to
+// that view, and is cancelled with it). Either one stopped the old in-view engine between
+// park and keep, and left the terminal without a pane. The runner does not depend on any
+// view: once started it shows the terminal again, in the target space, else back in the
+// source space, else in the space that is shown.
 
 // What can be moved from tab `tabId`. `spaces` and `panes` have the shapes of the mod API's
 // spaces() and panes(). Returns { error } or { source, targets }.
@@ -52,8 +43,8 @@ const LABEL_MAX = 24;
 
 // The space list that the tab menu's "Move to space ▸" row opens for tab `tabId`:
 // [{ label, args: { tab, to? } }], one row per other space, at most `max`; past that a last
-// "More…" row opens the picker. No other space gives []. Split tabs get rows too; the popup
-// tells why it cannot move them.
+// "More…" row opens the picker. No other space gives []. Split tabs get rows too; choosing
+// one tells why it cannot move.
 export function menuEntries(spaces, tabId, max = 8) {
   const space = spaces.find((s) => s.tabs.some((t) => t.id === tabId));
   if (!space) return [];
@@ -67,111 +58,142 @@ export function menuEntries(spaces, tabId, max = 8) {
   return rows;
 }
 
-async function until(deps, test) {
-  for (let waited = 0; waited <= WAIT_MS; waited += POLL_MS) {
-    const v = await test();
-    if (v) return v;
-    await deps.sleep(POLL_MS);
-  }
-  return null;
+// The runner. `sh -c RUNNER move-tab <mode> ...`:
+//   move <terminal> <from space> <to space> <tab name as JSON, "" = unnamed> [<pane name as JSON>]
+//   sweep   finish moves whose runner died, print the failures runners left, and forget them
+// Exit 0: moved. 3: this terminal is being moved already (a second request is the same one).
+// Other codes: not moved as asked; the reason is on stderr and is left for the popup to show.
+// One runner works at a time; a folder per terminal (pid and arguments) is the record a sweep
+// finishes a move from when its runner was killed. A failed move opens the move-tab popup,
+// whose sweep shows the failure as a toast. HERDR_MOVE_TAB_DIR moves the records and turns
+// that popup off (the live test uses its own folder).
+export const RUNNER = String.raw`
+DIR=$HERDR_MOVE_TAB_DIR
+[ -n "$DIR" ] || DIR=/tmp/herdr-move-tab
+mkdir -p "$DIR" || exit 1
+alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
+pane_of() {
+  herdr-app ls 2>/dev/null | grep -A1 "\"terminal\": \"$1\"," | sed -n 's/.*"pane": "\([^"]*\)".*/\1/p' | head -n 1
+}
+holder_of() {
+  herdr-app ls 2>/dev/null | awk -v p="\"pane\": \"$1\"" -v k="\"id\": \"$2" 'index($0, k) { id = $0 } index($0, p) { print id; exit }' | sed 's/.*"id": "\([^"]*\)".*/\1/'
+}
+wait_pane() {
+  n=0
+  while [ $n -lt 50 ]; do
+    p=$(pane_of "$1")
+    [ "$2" = gone ] && [ -z "$p" ] && return 0
+    [ "$2" = here ] && [ -n "$p" ] && { printf '%s' "$p"; return 0; }
+    sleep 0.1
+    n=$((n + 1))
+  done
+  return 1
+}
+note() { printf '%s\n' "$1" >> "$DIR/failed"; printf '%s\n' "$1" >&2; FAILED=1; }
+lock() {
+  n=0
+  until mkdir "$DIR/run.lock" 2>/dev/null; do
+    pid=$(cat "$DIR/run.lock/pid" 2>/dev/null)
+    if [ -n "$pid" ] && ! alive "$pid"; then rm -rf "$DIR/run.lock"; continue; fi
+    n=$((n + 1))
+    [ $n -gt 300 ] && return 1
+    sleep 0.1
+  done
+  echo $$ > "$DIR/run.lock/pid"
+}
+unlock() { rm -rf "$DIR/run.lock"; }
+show() {
+  for S in "$TO" "$FROM" ""; do
+    if [ -n "$S" ]; then herdr-app do space.select "{\"id\":\"$S\"}" >/dev/null 2>&1 || continue; fi
+    out=$(herdr-app do terminal.keep "{\"terminal\":\"$T\"}" 2>&1)
+    case $out in *"no running terminal"*) return 2 ;; esac
+    P=$(wait_pane "$T" here) && return 0
+  done
+  return 1
+}
+land() {
+  TAB=$(holder_of "$P" tb)
+  SP=$(holder_of "$P" sp)
+  [ -n "$TAB" ] && herdr-app do tab.rename "{\"id\":\"$TAB\",\"name\":$TABNAME}" >/dev/null 2>&1
+  [ -n "$PANENAME" ] && herdr-app do pane.rename "{\"pane\":\"$P\",\"name\":$PANENAME}" >/dev/null 2>&1
+  [ -n "$TAB" ] && herdr-app do tab.select "{\"id\":\"$TAB\"}" >/dev/null 2>&1
+  herdr-app do pane.focus "{\"pane\":\"$P\"}" >/dev/null 2>&1
+  [ "$SP" = "$TO" ] && return 0
+  if [ "$SP" = "$FROM" ]; then note "Terminal $T could not go to the target space; its tab is back where it was."
+  else note "Terminal $T could not go to the target space; its tab is in the space that was shown."; fi
+}
+finish() {
+  if [ -n "$(pane_of "$T")" ]; then rm -rf "$DIR/$T.lock"; return; fi
+  show
+  r=$?
+  if [ $r -eq 0 ]; then land; rm -rf "$DIR/$T.lock"; return; fi
+  if [ $r -eq 2 ]; then note "Terminal $T has ended."; rm -rf "$DIR/$T.lock"; return; fi
+  note "Terminal $T is running but has no pane. Show it with: herdr-app do terminal.keep '{\"terminal\":\"$T\"}'"
+}
+sweep() {
+  for d in "$DIR"/*.lock; do
+    [ -d "$d" ] && [ "$d" != "$DIR/run.lock" ] || continue
+    pid=$(cat "$d/pid" 2>/dev/null)
+    alive "$pid" && continue
+    [ "$d" = "$DIR/$OWN.lock" ] && continue
+    { read -r T; read -r FROM; read -r TO; read -r TABNAME; read -r PANENAME; } < "$d/args" || { rm -rf "$d"; continue; }
+    finish
+  done
+}
+FAILED=0
+case $1 in
+move)
+  T=$2 FROM=$3 TO=$4 TABNAME=$5 PANENAME=$6 OWN=$2
+  if ! mkdir "$DIR/$T.lock" 2>/dev/null; then
+    pid=$(cat "$DIR/$T.lock/pid" 2>/dev/null)
+    { [ -z "$pid" ] || alive "$pid"; } && exit 3
+    rm -rf "$DIR/$T.lock"
+    mkdir "$DIR/$T.lock" || exit 3
+  fi
+  echo $$ > "$DIR/$T.lock/pid"
+  printf '%s\n' "$T" "$FROM" "$TO" "$TABNAME" "$PANENAME" > "$DIR/$T.lock/args"
+  lock || { rm -rf "$DIR/$T.lock"; echo "Another move did not finish within 30 s; nothing was moved." >&2; exit 1; }
+  ( T= FROM= TO= TABNAME= PANENAME=; sweep )
+  out=$(herdr-app do terminal.park "{\"terminal\":\"$T\"}" 2>&1)
+  if [ $? -ne 0 ]; then
+    rm -rf "$DIR/$T.lock"
+    unlock
+    echo "Nothing was moved: $out" >&2
+    exit 1
+  fi
+  if wait_pane "$T" gone || wait_pane "$T" gone || wait_pane "$T" gone; then
+    finish
+  else
+    # The park may still land later: the record stays, and the next sweep shows the terminal.
+    note "The tab of terminal $T did not leave within 15 s; nothing was moved. If it disappears later, open Move tab again: that shows it."
+  fi
+  unlock
+  ;;
+sweep)
+  OWN=
+  lock || exit 1
+  sweep
+  unlock
+  if [ -f "$DIR/failed" ]; then cat "$DIR/failed"; rm -f "$DIR/failed"; fi
+  exit 0
+  ;;
+*) echo "usage: move|sweep" >&2; exit 2 ;;
+esac
+if [ $FAILED -ne 0 ]; then
+  # The popup's sweep reads the default folder only.
+  [ -z "$HERDR_MOVE_TAB_DIR" ] && herdr-app do mod.open '{"name":"move-tab"}' >/dev/null 2>&1
+  exit 1
+fi
+exit 0
+`;
+
+// The arguments of `exec("/bin/sh", ...)` that run the runner.
+export function runnerArgs(mode, source, to) {
+  if (mode !== "move") return ["-c", RUNNER, "move-tab", mode];
+  const tabName = JSON.stringify(source.tab_named ? source.tab_name : "");
+  const paneName = source.pane_name ? JSON.stringify(source.pane_name) : "";
+  return ["-c", RUNNER, "move-tab", "move", source.terminal, source.space, to, tabName, paneName];
 }
 
-async function show(deps, rec) {
-  const { terminal } = rec;
-  let error = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await touch(deps, rec);
-    for (const id of [rec.to_space, rec.from_space]) {
-      if (!id || !(await deps.hasSpace(id))) continue;
-      try {
-        await deps.run("space.select", { id });
-        break;
-      } catch {}
-    }
-    try {
-      await deps.run("terminal.keep", { terminal });
-    } catch (err) {
-      error = err;
-      continue;
-    }
-    const at = await until(deps, () => deps.where(terminal));
-    if (at) return at;
-  }
-  const why = error ? ` (${error.message ?? error})` : "";
-  throw new Error(`Terminal ${terminal} is running but has no pane${why}. Show it with: ${keepCommand(terminal)}`);
-}
-
-const touch = (deps, rec) => deps.save({ ...rec, at: Date.now() });
-const busy = (rec) => Date.now() - (rec.at ?? 0) < BUSY_MS;
-
-// terminal.keep names the new tab after the terminal; give it its old name back
-// ("" makes an unnamed tab go by its number again).
-async function restoreNames(deps, rec, at) {
-  await deps.run("tab.rename", { id: at.tab, name: rec.tab_named ? rec.tab_name : "" });
-  if (rec.pane_name) await deps.run("pane.rename", { pane: at.pane, name: rec.pane_name });
-}
-
-async function land(deps, rec, at) {
-  await restoreNames(deps, rec, at);
-  await deps.run("tab.select", { id: at.tab });
-  await deps.run("pane.focus", { pane: at.pane });
-}
-
-// Moves `source` (from inspect) to space `target`. A last tab closes its space, so it
-// moves only with closeSource. Returns { moved: true } or { moved: false, reason }:
-// "last-tab", "busy" (a record of another move is there; recover() first), "not-parked".
-export async function moveTab(deps, source, target, { closeSource = false } = {}) {
-  if (source.last && !closeSource) return { moved: false, reason: "last-tab" };
-  if ((await deps.load())?.terminal) return { moved: false, reason: "busy" };
-  const { terminal } = source;
-  const rec = {
-    terminal, from_space: source.space, to_space: target,
-    tab_name: source.tab_name, tab_named: source.tab_named, pane_name: source.pane_name, at: Date.now(),
-  };
-  await deps.save(rec);
-  return settle(deps, rec, async () => {
-    await deps.run("terminal.park", { terminal });
-    if (!(await until(deps, async () => !(await deps.where(terminal))))) {
-      return { moved: false, reason: "not-parked" };
-    }
-    await land(deps, rec, await show(deps, rec));
-    await deps.save(null);
-    return { moved: true };
-  });
-}
-
-// Runs the steps of a move. When they stop short, the record stays for recover() and is
-// marked as no longer running, so the next open repairs it at once.
-async function settle(deps, rec, steps) {
-  try {
-    const r = await steps();
-    if (r.moved === false) await deps.save({ ...rec, at: 0 });
-    return r;
-  } catch (err) {
-    try { await deps.save({ ...rec, at: 0 }); } catch {}
-    throw err;
-  }
-}
-
-// Finishes a move that a closed popup or a failed step left behind. A record that a running
-// move touched in the last BUSY_MS is left alone.
-// Returns null (nothing pending), { status: "busy" | "shown" | "gone" | "recovered", terminal }.
-export async function recover(deps) {
-  const rec = await deps.load();
-  if (!rec?.terminal) return null;
-  const { terminal } = rec;
-  if (busy(rec)) return { status: "busy", terminal };
-  return settle(deps, rec, async () => {
-    let status = "recovered";
-    const at = await deps.where(terminal);
-    if (at) {
-      // The move may have landed without its names (a popup closed between keep and rename).
-      // On a tab that never moved this renames it to the name it already has.
-      status = "shown";
-      await restoreNames(deps, rec, at);
-    } else if (!(await deps.alive(terminal))) status = "gone";
-    else await land(deps, rec, await show(deps, rec));
-    await deps.save(null);
-    return { status, terminal };
-  });
-}
+// The runner needs a few seconds at most; exec stops a program after 30 s unless told more.
+export const RUN_LIMIT = { timeout: 120000 };

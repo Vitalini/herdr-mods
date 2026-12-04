@@ -1,21 +1,32 @@
-// Live test of the move engine against the running Herdr app: `node test/live.mjs`.
-// It makes its own spaces (named zz-move-test-*) with counter terminals, moves them with
-// mods/move-tab/move.js, and closes them again. Every command it sends must name only
-// objects it made; anything else aborts the run. The shown space, tab and pane are put
+// Live test of the move against the running Herdr app: `node test/live.mjs`.
+// It makes its own spaces (named zz-move-test-*) with counter terminals, moves them with the
+// runner of mods/move-tab/move.js, and closes them again. Every command it sends must name
+// only objects it made; anything else aborts the run. The shown space, tab and pane are put
 // back at the end, and the counts of spaces, tabs and terminals must match the start.
+//
+// The menu case runs the real menu path inside the app: a test mod (test/menu-probe) opens as
+// a popup, closes itself and handles a space row with the menu adapter's openMove(), as the
+// tab menu's space list does, for the ACTIVE tab of the shown space. LIVE_OLD_PATH=1 makes it
+// open the move-tab popup with { tab, to } instead, as the menu did up to 558742c: on that
+// code the move stops after the park and the terminal is left without a pane.
 
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { inspect, moveTab, recover } from "../mods/move-tab/move.js";
+import { fileURLToPath } from "node:url";
+import { inspect, runnerArgs } from "../mods/move-tab/move.js";
 
 const sh = promisify(execFile);
 const PREFIX = "zz-move-test";
 const DIR = join(tmpdir(), "zz-move-test");
-const STORE = `${DIR}/pending.json`;
+const RECORDS = `${DIR}/records`;
 const COUNTER = ["/bin/sh", "-c", "i=0; while :; do i=$((i+1)); echo zz-tick $i; sleep 1; done"];
+const APP_HOME = process.env.HERDR_APP_HOME ?? join(homedir(), ".config/herdr-app");
+const PROBE = join(APP_HOME, "mods", `${PREFIX}-menu`);
+const APP_RECORDS = "/tmp/herdr-move-tab";
+const REPO = fileURLToPath(new URL("..", import.meta.url));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const json = async (cmd, args) => JSON.parse((await sh(cmd, args)).stdout || "{}");
@@ -25,7 +36,7 @@ const hcGet = (t) => json("hc", ["get", t, "--json"]);
 
 // Only what this run made may be touched.
 const mine = { spaces: new Set(), terminals: new Set() };
-// `herdr-app ls` shows no pane names, so the names this run gave (or the engine gave) are kept here.
+// `herdr-app ls` shows no pane names, so the names this run gave are kept here.
 const paneNames = new Map();
 async function owned() {
   const ids = new Set([...mine.spaces, ...mine.terminals]);
@@ -53,21 +64,15 @@ async function guarded(name, args) {
   return out;
 }
 
-// The engine's effects, as Node sees them.
-const deps = {
-  run: guarded,
-  async where(terminal) {
-    for (const s of (await ls()).spaces) for (const t of s.tabs) for (const x of t.terminals) {
-      if (x.terminal === terminal) return { pane: x.pane, tab: t.id };
-    }
-    return null;
-  },
-  hasSpace: async (id) => (await ls()).spaces.some((s) => s.id === id),
-  alive: async (t) => (await hcGet(t)).state === "live",
-  sleep,
-  load: async () => { try { return JSON.parse(readFileSync(STORE, "utf8")); } catch { return null; } },
-  save: async (rec) => writeFileSync(STORE, JSON.stringify(rec)),
-};
+// Runs the runner as the app does, on this run's objects only, with its records in DIR.
+async function runner(source, to) {
+  for (const id of [source.terminal, source.space, to]) {
+    if (!mine.terminals.has(id) && !mine.spaces.has(id)) throw new Error(`ABORT: the runner would touch ${id}, not made by this test`);
+  }
+  const r = spawnSync("/bin/sh", runnerArgs("move", source, to), { encoding: "utf8", env: { ...process.env, HERDR_MOVE_TAB_DIR: RECORDS } });
+  return { code: r.status, stderr: r.stderr.trim() };
+}
+const sweep = () => spawnSync("/bin/sh", runnerArgs("sweep"), { encoding: "utf8", env: { ...process.env, HERDR_MOVE_TAB_DIR: RECORDS } });
 
 // `herdr-app ls` in the shapes of the mod API's spaces() and panes(). It has no `named`:
 // an unnamed tab is called by its position.
@@ -118,30 +123,79 @@ function check(name, ok, detail = "") {
   console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
 }
 
-// Moves a terminal's tab with the engine; checks pid, counter, place and name.
-async function moveAndCheck(label, terminal, target, expectName, opts) {
+// Moves a terminal's tab with the runner; checks pid, counter, place and name.
+async function moveAndCheck(label, terminal, target, expectName) {
   const m = await model();
   const from = await tabOf(terminal);
   const found = inspect(m.spaces, m.panes, from.tab.id);
   const pid = (await hcGet(terminal)).pid;
   const before = await tick(terminal);
-  const r = await moveTab(deps, found.source, target, opts);
-  // Read the selection at once: a click by the app's user later on is not the engine's doing.
+  const r = await runner(found.source, target);
+  // Read the selection at once: a click by the app's user later on is not the runner's doing.
   const st = await status();
   await sleep(1500);
   const after = await tabOf(terminal);
   const t = await spaceOf(target);
   const name = typeof expectName === "function" ? expectName(after) : expectName;
-  check(`${label}: moved, same pid, counter goes on`, r.moved && (await hcGet(terminal)).pid === pid && (await tick(terminal)) > before && before > 1, `pid ${pid}`);
+  check(`${label}: moved, same pid, counter goes on`, r.code === 0 && (await hcGet(terminal)).pid === pid && (await tick(terminal)) > before && before > 1, `exit ${r.code} ${r.stderr}`);
   check(`${label}: last tab in target, name "${name}"`, after?.space.id === target && after.index === t.tabs.length && after.tab.name === name, `got "${after?.tab.name}"`);
   check(`${label}: target shown, tab active`, st.space === target && st.tab === after?.tab.id, `shown ${st.space === target}, tab ${st.tab} vs ${after?.tab.id}`);
   return { from, after };
 }
 
+// The real menu path, `times` times: the probe mod moves the active tab of the shown space A.
+async function menuCase(A, B, times) {
+  const old = !!process.env.LIVE_OLD_PATH;
+  for (let i = 1; i <= times; i++) {
+    const t = await newTab(A.space);
+    await sleep(1500);
+    const at = await tabOf(t.terminal);
+    await guarded("space.select", { id: A.space });
+    await guarded("tab.select", { id: at.tab.id });
+    await guarded("pane.focus", { pane: at.pane.pane });
+    const pid = (await hcGet(t.terminal)).pid;
+    await sh("herdr-app", ["do", "mod.open", JSON.stringify({ name: `${PREFIX}-menu` })]);
+    let after = null;
+    for (let w = 0; w < 50; w++) {
+      after = await tabOf(t.terminal);
+      if (after?.space.id === B.space) break;
+      await sleep(200);
+    }
+    await sleep(300); // the runner names and selects the tab after it lands
+    after = await tabOf(t.terminal);
+    const st = await status();
+    const ours = (st.overlays ?? []).filter((o) => /move-tab|zz-move-test/.test(o));
+    check(`menu path #${i}${old ? " (old popup path)" : ""}: the active tab lands last in the target, named by its number, shown`,
+      after?.space.id === B.space && after.tab.name === String(after.index) && st.space === B.space && st.tab === after.tab.id,
+      after ? `in ${after.space.name} as "${after.tab.name}", shown ${st.space === B.space}` : "the terminal has no pane");
+    check(`menu path #${i}: same pid, no move view left open`, (await hcGet(t.terminal)).pid === pid && ours.length === 0, `overlays ${JSON.stringify(st.overlays)}`);
+    if (!after) {
+      // Show this run's own terminal again before anything else.
+      await guarded("space.select", { id: A.space });
+      await guarded("terminal.keep", { terminal: t.terminal });
+      await sleep(1000);
+    }
+  }
+  const shot = join(tmpdir(), `${PREFIX}-menu-path.png`);
+  await sh("herdr-app", ["shot", shot]).catch(() => {});
+  console.log(`screenshot after the menu case: ${shot}`);
+}
+
 async function main() {
   const start = await status();
   const startLs = await ls();
-  mkdirSync(DIR, { recursive: true });
+  if (JSON.stringify(startLs.spaces).includes(PREFIX)) throw new Error(`ABORT: something named ${PREFIX} exists already`);
+  const foreign = existsSync(APP_RECORDS) ? readdirSync(APP_RECORDS).filter((f) => f.endsWith(".lock")) : [];
+  if (foreign.length) throw new Error(`ABORT: ${APP_RECORDS} holds records of moves this test did not start: ${foreign.join(", ")}`);
+  mkdirSync(RECORDS, { recursive: true });
+  // The probe mod is installed first: a mod folder written while its code runs is reloaded,
+  // which strands its pending host calls. 15 s lets Herdr's file events settle.
+  mkdirSync(PROBE, { recursive: true });
+  cpSync(join(REPO, "test/menu-probe/mod.json"), join(PROBE, "mod.json"));
+  const probe = readFileSync(join(REPO, "test/menu-probe/main.js"), "utf8");
+  writeFileSync(join(PROBE, "main.js"), process.env.LIVE_OLD_PATH ? probe.replace("const OLD = false;", "const OLD = true;") : probe);
+  cpSync(join(REPO, "overrides/move-tab-menu.js"), join(PROBE, "move-tab-menu.js"));
+  cpSync(join(REPO, "mods/move-tab/move.js"), join(PROBE, "move.js"));
   try {
     const A = await newSpace("A", `${PREFIX}-1`);
     const t2 = await newTab(A.space); // unnamed
@@ -150,13 +204,15 @@ async function main() {
     const C = await newSpace("C", `${PREFIX}-c`);
     const pane1 = (await tabOf(A.terminal)).pane.pane;
     await guarded("pane.rename", { pane: pane1, name: `${PREFIX}-pane` });
-    await sleep(2500); // let the counters count
+    await sleep(15000);
+
+    await menuCase(A, B, 3);
 
     // Named tab with a named pane.
     const one = await moveAndCheck("named tab", A.terminal, B.space, `${PREFIX}-1`);
     const a = await spaceOf(A.space);
     check("named tab: source keeps its other tabs", a?.tabs.map((t) => t.id).join() === one.from.space.tabs.filter((t) => t.id !== one.from.tab.id).map((t) => t.id).join());
-    check("named tab: pane name kept", one.after?.pane.name === `${PREFIX}-pane`, `got ${one.after?.pane.name}`);
+    // `herdr-app ls` shows no pane names; the runner's pane.rename is checked offline.
 
     // Unnamed tab: goes by its position again, not by the terminal address.
     await moveAndCheck("unnamed tab", t2.terminal, B.space, (after) => String(after?.index));
@@ -170,38 +226,32 @@ async function main() {
     const r4 = inspect(split.spaces, split.panes, bTab);
     check("split tab: refused", !!r4.error && !r4.source, r4.error);
 
-    // Last tab of A without the confirm: refused, A unchanged.
-    let m = await model();
-    const last = inspect(m.spaces, m.panes, (await tabOf(t3.terminal)).tab.id);
-    const r5 = await moveTab(deps, last.source, B.space);
-    const a2 = await spaceOf(A.space);
-    check("last tab without confirm: refused", !r5.moved && r5.reason === "last-tab" && a2?.tabs.length === 1 && (await tabOf(t3.terminal))?.space.id === A.space);
+    // The last tab of A: A closes, the tab lands in B (the popup asks before this).
+    await moveAndCheck("last tab", t3.terminal, B.space, `${PREFIX}-3`);
+    check("last tab: source space closed", !(await spaceOf(A.space)));
 
-    // Last tab with the confirm: A closes, the tab lands in B.
-    await moveAndCheck("last tab with confirm", t3.terminal, B.space, `${PREFIX}-3`, { closeSource: true });
-    check("last tab with confirm: source space closed", !(await spaceOf(A.space)));
-
-    // Recovery: a terminal left parked with a pending record.
+    // A runner killed after the park: the next sweep shows the terminal in the target.
     const pid1 = (await hcGet(A.terminal)).pid;
     await guarded("terminal.park", { terminal: A.terminal });
-    for (let i = 0; i < 50 && (await deps.where(A.terminal)); i++) await sleep(100);
-    await deps.save({ terminal: A.terminal, from_space: A.space, to_space: B.space, tab_name: `${PREFIX}-1`, tab_named: true, pane_name: `${PREFIX}-pane`, at: 0 });
-    const r6 = await recover(deps);
+    for (let i = 0; i < 50 && (await tabOf(A.terminal)); i++) await sleep(100);
+    mkdirSync(`${RECORDS}/${A.terminal}.lock`, { recursive: true });
+    writeFileSync(`${RECORDS}/${A.terminal}.lock/pid`, "999999");
+    writeFileSync(`${RECORDS}/${A.terminal}.lock/args`, [A.terminal, A.space, B.space, JSON.stringify(`${PREFIX}-1`), JSON.stringify(`${PREFIX}-pane`)].join("\n") + "\n");
+    const r6 = sweep();
     const back = await tabOf(A.terminal);
-    check("recovery: shown in target with its names", r6?.status === "recovered" && back?.space.id === B.space && back.tab.name === `${PREFIX}-1` && back.pane.name === `${PREFIX}-pane` && (await hcGet(A.terminal)).pid === pid1, `${r6?.status} ${back?.space.id === B.space} "${back?.tab.name}" "${back?.pane.name}"`);
-    check("recovery: record cleared", (await deps.load()) === null);
+    check("sweep: a killed move is finished in the target with its names", r6.status === 0 && back?.space.id === B.space && back.tab.name === `${PREFIX}-1` && (await hcGet(A.terminal)).pid === pid1, `${r6.status} ${back?.space.id === B.space} "${back?.tab.name}"`);
+    check("sweep: record cleared", !readdirSync(RECORDS).length);
 
-    // Target gone: recovered into the source space, not into the shown one.
+    // Target gone: the runner puts the tab back in its source space.
     const D = await newSpace("D", `${PREFIX}-d`);
     await guarded("space.close", { id: D.space, confirmed: true });
     await guarded("space.select", { id: C.space });
-    await guarded("terminal.park", { terminal: t2.terminal });
-    for (let i = 0; i < 50 && (await deps.where(t2.terminal)); i++) await sleep(100);
-    await deps.save({ terminal: t2.terminal, from_space: B.space, to_space: D.space, tab_name: "2", tab_named: false, pane_name: null, at: 0 });
-    const r7 = await recover(deps);
+    const m = await model();
+    const goneSrc = inspect(m.spaces, m.panes, (await tabOf(t2.terminal)).tab.id).source;
+    const r7 = await runner(goneSrc, D.space);
     const back2 = await tabOf(t2.terminal);
-    check("target gone: recovered into source space", r7?.status === "recovered" && back2?.space.id === B.space && back2.tab.name === String(back2.index));
-    check("target gone: record cleared", (await deps.load()) === null);
+    check("target gone: back in the source space, said so", r7.code === 1 && back2?.space.id === B.space && /back where it was/.test(r7.stderr), r7.stderr);
+    check("target gone: the note is printed once by the next sweep", /back where it was/.test(sweep().stdout) && sweep().stdout === "");
   } catch (e) {
     check("run", false, e.message);
   } finally {
@@ -215,7 +265,9 @@ async function main() {
     }
     const restore = [["space.select", { id: start.space }], ["tab.select", { id: start.tab }], ["pane.focus", { pane: start.focused_pane }]];
     for (const [name, args] of restore) if (args.id ?? args.pane) await sh("herdr-app", ["do", name, JSON.stringify(args)]).catch(() => {});
+    rmSync(PROBE, { recursive: true, force: true });
     rmSync(DIR, { recursive: true, force: true });
+    for (const t of mine.terminals) rmSync(`${APP_RECORDS}/${t}.lock`, { recursive: true, force: true });
     await sleep(500);
     const endLs = await ls();
     const end = await status();
@@ -223,7 +275,10 @@ async function main() {
     console.log(`counts before ${JSON.stringify(c0)} after ${JSON.stringify(c1)}`);
     check("counts equal", JSON.stringify(c0) === JSON.stringify(c1));
     check("selection restored", end.space === start.space && end.tab === start.tab && end.focused_pane === start.focused_pane);
-    check("nothing named zz-move-test left", !JSON.stringify(endLs.spaces).includes(PREFIX));
+    check("nothing named zz-move-test left, no move view open", !JSON.stringify(endLs.spaces).includes(PREFIX) && !(end.overlays ?? []).some((o) => o.includes(PREFIX) || o.includes("move-tab")), JSON.stringify(end.overlays));
+    const endShot = join(tmpdir(), `${PREFIX}-end.png`);
+    await sh("herdr-app", ["shot", endShot]).catch(() => {});
+    console.log(`screenshot at the end: ${endShot}`);
     const states = await Promise.all([...mine.terminals].map(async (t) => (await hcGet(t).catch(() => ({ state: "gone" }))).state));
     check("test terminals ended", states.every((s) => s !== "live"), states.join(","));
     console.log(results.every(Boolean) ? "PASS" : `FAIL ${results.filter((x) => !x).length} of ${results.length}`);

@@ -13,7 +13,7 @@ export const MENU_HUNKS = [
   {
     name: "import the move rows",
     anchor: 'import { v_flex, h_flex } from "gpui-base";',
-    replace: 'import { v_flex, h_flex } from "gpui-base";\nimport { moveItems, spaceItems, openMove, hoverMove, moveIcon } from "./move-tab-menu.js";',
+    replace: 'import { v_flex, h_flex } from "gpui-base";\nimport { moveItems, spaceItems, openMove, hoverMove, moveIcon, chooseOnce } from "./move-tab-menu.js";',
   },
   {
     name: "the move row before Close in the tab menu",
@@ -36,7 +36,12 @@ export const MENU_HUNKS = [
     replace: ".on_click((_e, cx) => this.choose(i, cx))\n            .on_hover((on, cx) => hoverMove(this, it, on, cx, () => this.choose(i, cx)))",
   },
   {
-    name: "a move row opens the space list, the tab menu or the move-tab popup",
+    name: "a menu chooses once (a hover timer and a click are not two choices)",
+    anchor: "choose(i, cx) {",
+    replace: "choose(i, cx) {\n    if (!chooseOnce(this)) return;",
+  },
+  {
+    name: "a move row opens the space list or the tab menu, or starts the move",
     anchor: 'if (it[1] === "worktree")',
     replace: 'if (it[1] === "move-tab") openMove(it[2]); else if (it[1] === "worktree")',
   },
