@@ -1,5 +1,5 @@
 {
   "place": "none",
   "title": "Jira pane links",
-  "link_handlers": [{ "kind": "url", "pattern": "^jira-pane://fill\\?" }]
+  "link_handlers": [{ "kind": "url", "pattern": "(?i)^jira-pane:" }]
 }

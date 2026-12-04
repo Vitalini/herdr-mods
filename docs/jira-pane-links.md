@@ -52,13 +52,15 @@ Cmd-click (Ctrl-click on Linux) a command in the segment. A plain click does wha
 
 ## What it accepts
 
-Only the three links above. Any other `jira-pane://` link, another parameter, a repeated `t`, or any other value (spaces and control characters included) is passed on to the next handler, and the mod types nothing. If typing fails, a toast says so.
+The mod takes every `jira-pane:` link (any letter case), so the system opener never gets one. It types only when the link is `jira-pane://fill?t=<value>` with exactly one `t` parameter, and `<value>` decodes to exactly `/fin`, `/sms` or `/smsc`. `%2F` and a plain `/` both work. Anything else, such as another parameter, a repeated `t`, `+`, a space, a control character, double encoding or uppercase letters, types nothing and shows a warning toast. If `hc` fails, an error toast shows its message.
+
+Other links, `https:` included, are passed on to the next handler.
 
 The keys are typed at the cursor with `hc keys`. A draft in the prompt gets the command inserted into it. Keys typed while Claude is busy land in the prompt box, as your own typing would.
 
 ## Limits
 
-- Herdr may not hand a `jira-pane://` link to mods. If a Cmd-click does nothing, the fallback is an `https://jira-pane.invalid/fill?t=…` link in both jira-pane and this mod. Without the mod, such a link would open a browser tab to a dead host.
+- Herdr may not hand a `jira-pane://` link to mods. If a Cmd-click does nothing, a possible fallback is an `https://jira-pane.invalid/fill?t=…` link, which needs a change in both jira-pane and this mod. Neither supports it today. Without the mod, such a link would open a browser tab to a dead host.
 - A keyboard layout that types `/` from another key is not covered.
 
 ## Test

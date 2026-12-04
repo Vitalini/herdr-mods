@@ -58,6 +58,28 @@ for (const raw of [
   await test(`rejects ${JSON.stringify(raw)}`, () => assert.equal(fillKeys(raw), null));
 }
 
+// ---- decoding edge cases ----
+
+await test("an unencoded slash or encoded letters decode to the same command", () => {
+  assert.deepEqual(fillKeys("jira-pane://fill?t=/fin"), ["/", "f", "i", "n"]);
+  assert.deepEqual(fillKeys("jira-pane://fill?t=%2F%73ms"), ["/", "s", "m", "s"]);
+});
+
+for (const raw of [
+  "jira-pane://fill?t=%2Ffin+",
+  "jira-pane://fill?t=+%2Ffin",
+  "jira-pane://fill?t=%252Ffin",
+  "jira-pane://fill?t=%2FFIN",
+  "jira-pane://fill?t=%2Ffin ",
+  "jira-pane://fill?t=%2Ffin%09",
+  "jira-pane://fill?t=%2Ffin%0D",
+  "jira-pane://fill?t=%2Ffin#x",
+  "JIRA-PANE://fill?t=%2Ffin",
+  " jira-pane://fill?t=%2Ffin",
+]) {
+  await test(`rejects ${JSON.stringify(raw)}`, () => assert.equal(fillKeys(raw), null));
+}
+
 // ---- handleLink ----
 
 const click = (raw, terminal = "t7", kind = "url") => ({
@@ -80,25 +102,67 @@ await test("a remote terminal id is passed through unchanged", async () => {
   assert.deepEqual(fake.app.hc, [["keys", "mini/t3", "/", "s", "m", "s"]]);
 });
 
+await test("raw is preferred over url", async () => {
+  reset();
+  const c = click("jira-pane://fill?t=%2Fsms");
+  c.link.url = "jira-pane://fill?t=%2Ffin";
+  await handleLink(c);
+  assert.deepEqual(fake.app.hc, [["keys", "t7", "/", "s", "m", "s"]]);
+});
+
 for (const [name, c] of [
-  ["a rejected link", click("jira-pane://fill?t=%2Frm")],
   ["a file link", click("jira-pane://fill?t=%2Ffin", "t7", "file")],
-  ["an empty terminal", click("jira-pane://fill?t=%2Ffin", "")],
+  ["an https link", click("https://jira-pane.invalid/fill?t=%2Ffin")],
 ]) {
   await test(`${name} passes without an hc call`, async () => {
     reset();
     assert.equal(await handleLink(c), "pass");
     assert.deepEqual(fake.app.hc, []);
+    assert.deepEqual(fake.app.toasts, []);
   });
 }
 
-await test("a failed hc shows one toast and still counts as handled", async () => {
+// A jira-pane link that is not a command must never reach the system opener.
+for (const [name, c, body] of [
+  ["a rejected command", click("jira-pane://fill?t=%2Frm"), /Not a jira-pane quick command/],
+  ["another jira-pane link", click("jira-pane://other?t=%2Ffin"), /Not a jira-pane quick command/],
+  ["an uppercase scheme", click("JIRA-PANE://fill?t=%2Ffin"), /Not a jira-pane quick command/],
+  ["an empty terminal", click("jira-pane://fill?t=%2Ffin", ""), /No terminal/],
+]) {
+  await test(`${name} is handled with a warning and no hc call`, async () => {
+    reset();
+    assert.equal(await handleLink(c), "handled");
+    assert.deepEqual(fake.app.hc, []);
+    assert.equal(fake.app.toasts.length, 1);
+    assert.equal(fake.app.toasts[0].level, "warning");
+    assert.match(fake.app.toasts[0].body, body);
+  });
+}
+
+await test("a failed hc shows one error toast with hc's message and still counts as handled", async () => {
   reset();
-  fake.app.hcResult = { code: 1, stdout: "", stderr: "no such terminal" };
+  fake.app.hcResult = { code: 3, stdout: "", stderr: '{"error":{"kind":"not_found","message":"no terminal \\"t7\\""}}\n' };
   assert.equal(await handleLink(click("jira-pane://fill?t=%2Fsmsc")), "handled");
   assert.equal(fake.app.toasts.length, 1);
-  assert.match(fake.app.toasts[0].title, /could not type \/smsc/);
+  assert.equal(fake.app.toasts[0].title, "Jira pane links");
   assert.equal(fake.app.toasts[0].level, "error");
+  assert.equal(fake.app.toasts[0].body, 'Could not type /smsc: no terminal "t7"');
+});
+
+await test("a non-JSON hc error shows its first line", async () => {
+  reset();
+  fake.app.hcResult = { code: 1, stdout: "", stderr: "boom\nmore" };
+  await handleLink(click("jira-pane://fill?t=%2Ffin"));
+  assert.equal(fake.app.toasts[0].body, "Could not type /fin: boom");
+});
+
+await test("a rejected hc call shows one error toast and still counts as handled", async () => {
+  reset();
+  fake.app.hcResult = Promise.reject(new Error("hc not installed"));
+  fake.app.hcResult.catch(() => {});
+  assert.equal(await handleLink(click("jira-pane://fill?t=%2Ffin")), "handled");
+  assert.equal(fake.app.toasts.length, 1);
+  assert.equal(fake.app.toasts[0].body, "Could not type /fin: hc not installed");
 });
 
 console.log(failures.length ? `FAIL ${failures.length} of ${passed + failures.length}` : `PASS ${passed} tests`);

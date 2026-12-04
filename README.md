@@ -13,7 +13,7 @@ Mods for [Herdr](https://herdr.dev), the terminal app. Each mod is one folder un
 | Path | What it is |
 |---|---|
 | `mods/move-tab/`, `mods/reopen-tab/`, `mods/jira-pane-links/` | The mods. Each folder is what you copy into `~/.config/herdr-app/mods/`. |
-| `keys.json` | The key bindings of both mods, as an example. |
+| `keys.json` | The key bindings of `move-tab` and `reopen-tab`, as an example. |
 | `overrides/` | Repo tooling: a script that builds patched copies of Herdr's shipped mods. Today it adds the right-click row of `move-tab`. |
 | `extras/claude-code/` | The Claude Code hook that `reopen-tab` uses for `claude --resume`. |
 | `test/` | Tests for `move-tab`, `jira-pane-links` and `overrides/`. |
@@ -51,7 +51,7 @@ Mods for [Herdr](https://herdr.dev), the terminal app. Each mod is one folder un
    herdr-app check ~/.config/herdr-app/mods/move-tab
    ```
 
-4. Do the mod's own steps in its guide. `reopen-tab` needs its tracker started once, and the Claude Code hook for resume.
+4. Do the mod's own steps in its guide. `reopen-tab` needs its tracker started once, and the Claude Code hook for resume. `jira-pane-links` needs the Claude Code session reloaded.
 
 The paths above use the default app folder `~/.config/herdr-app`. If you set `HERDR_APP_HOME`, use that folder instead. Or give your coding agent in Herdr the link `https://github.com/Vitalini/herdr-mods` and ask it to add a mod by name.
 
@@ -87,9 +87,9 @@ The key is the block's `"id"` in the layout. The value is the block's new `conte
 ## Tests
 
 ```sh
-node test/jira-pane-links.mjs   # offline
-node test/overrides.mjs   # offline; HERDR_SRC=<clone of herdrdev/herdr-app> adds its source tags
-node test/live.mjs        # moves tabs in the running app, only in its own zz-move-test-* spaces
+node test/jira-pane-links.mjs  # offline
+node test/overrides.mjs        # offline; HERDR_SRC=<clone of herdrdev/herdr-app> adds its source tags
+node test/live.mjs             # moves tabs in the running app, only in its own zz-move-test-* spaces
 ```
 
 ## License
