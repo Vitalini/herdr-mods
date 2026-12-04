@@ -1,0 +1,9 @@
+{
+  "place": "none",
+  "title": "Reopen closed tab",
+  "overlay": { "kind": "window", "frame": "none", "width": 2, "height": 2, "at": { "x": 0, "y": 0 } },
+  "palette": [
+    { "title": "Reopen closed tab", "command": "reopen-tab.reopen", "words": "restore undo close" },
+    { "title": "Reopen closed tab: start tracker", "command": "mod.open", "args": { "name": "reopen-tab" }, "words": "restore" }
+  ]
+}
