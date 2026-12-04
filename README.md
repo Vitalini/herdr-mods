@@ -58,7 +58,7 @@ Note: after any edit, Herdr treats `keys.json` as yours and stops adding new def
 
 ## Right-click menu (optional)
 
-Right-click a tab: the menu has one more row, **Move to space ▸**. Click it, or rest the pointer on it for 300 ms, and a second menu opens at the pointer with the other spaces on the same machine. Its first row, **Back**, opens the tab menu again. Click a space and that tab moves there, also when it is not the active tab. The list shows up to 7 spaces; with more, its last row **More…** opens the `Cmd+Shift+M` popup for that tab. The same rules apply: a tab with splits is not moved (a toast says why), and the last tab of a space asks first ("Move and close «Space»").
+Right-click a tab: the menu has one more row, **Move to space ▸**. Click it, or rest the pointer on it for 300 ms, and a second menu opens at the pointer with the other spaces on the same machine. Its first row, **Back**, opens the tab menu again. Click a space and that tab moves there, also when it is not the active tab. Nothing is shown while it moves; only a failure shows a toast. The list shows up to 7 spaces; with more, its last row **More…** opens the `Cmd+Shift+M` popup for that tab. The same rules apply: a tab with splits is not moved (a toast says why), and the last tab of a space asks first ("Move and close «Space»").
 
 Herdr's tab menu is fixed and mods cannot add rows to it yet ([herdrdev/herdr-app#1596](https://github.com/herdrdev/herdr-app/issues/1596)). So a script copies three of Herdr's own installed files under new names, patches them, and switches the window to the copy of the layout:
 
@@ -115,12 +115,12 @@ It rebuilds the copies from the new Herdr files. If it fails with a named anchor
 
 - Reads the app's spaces, panes and terminals through the mod API.
 - Runs `herdr-app do` with `terminal.park`, `space.select`, `terminal.keep`, `tab.rename`, `pane.rename`, `tab.select` and `pane.focus`. Only for the tab being moved and the space picked.
-- Keeps one record while a move runs, in Herdr's shared state, key `move-tab.pending` (`~/.config/herdr-app/shared.json`). The record is cleared when the move ends.
+- Runs each move as one `/bin/sh` process (the script is in `move.js`), so closing the popup or the menu cannot stop it half-way. While it runs it keeps a folder per terminal in `/tmp/herdr-move-tab/` (pid and arguments), and failure notes in `/tmp/herdr-move-tab/failed`. Both are removed when the move ends or the popup has shown the notes.
 - No network.
 
 ## How it works
 
-Herdr runs every terminal in herdr-core, apart from the window. The mod takes the tab's pane away (`terminal.park`: the terminal keeps running), shows the target space (`space.select`), and gives the terminal a pane there again (`terminal.keep`: a new last tab in the shown space). Then it puts the tab name and the pane name back. The whole move takes a fraction of a second.
+Herdr runs every terminal in herdr-core, apart from the window. The mod takes the tab's pane away (`terminal.park`: the terminal keeps running), shows the target space (`space.select`), and gives the terminal a pane there again (`terminal.keep`: a new last tab in the shown space). Then it puts the tab name and the pane name back. The whole move takes a fraction of a second. If the target cannot take the terminal, it goes back to its source space, else to the shown space: a terminal that is still running always gets a pane again.
 
 ## Platforms
 
@@ -140,20 +140,20 @@ Herdr runs every terminal in herdr-core, apart from the window. The mod takes th
 ## Troubleshooting
 
 - **The key does nothing.** Search `~/.config/herdr-app/keys.json` for `cmd-shift-m`: another binding may use it. Check `herdr-app status` for errors.
-- **A terminal disappeared after a failed move.** Open the mod once (`Cmd+Shift+M` or the palette): it finishes an interrupted move first. Or show the terminal by hand, with the address from the error toast:
+- **A terminal disappeared after a failed move.** Open the mod once (`Cmd+Shift+M` or the palette): it finishes a move whose process was killed. Or show the terminal by hand, with the address from the error toast:
 
   ```sh
   herdr-app do terminal.keep '{"terminal":"<address>"}'
   ```
 
-- **"Nothing moved".** The tab's pane did not go away within 5 seconds, or another move had not finished yet. Open the mod again: it first finishes or clears what was left.
+- **"did not leave within 15 s".** Herdr did not take the tab's pane away. If the tab disappears later, open the mod again: it shows the terminal.
 - **After a Herdr upgrade.** Run `herdr-app check ~/.config/herdr-app/mods/move-tab` and check `herdr-app status` for errors. If Herdr adds `tab.move` into another space, this mod is no longer needed.
 
 ## Test
 
-`node test/live.mjs` moves tabs in the running app. It makes its own spaces named `zz-move-test-*` with counter terminals, refuses to touch anything else, closes its spaces at the end, and puts the shown space, tab and pane back. It prints one `PASS` or `FAIL` line per check and a summary line. Each run leaves the closed test spaces in Herdr's list of recent spaces.
+`node test/live.mjs` moves tabs in the running app. It makes its own spaces named `zz-move-test-*` with counter terminals, refuses to touch anything else, closes its spaces at the end, and puts the shown space, tab and pane back. It also moves the active tab through the real menu path, with a test mod (`zz-move-test-menu`) it installs and removes, and fails when a move view is left open. It prints one `PASS` or `FAIL` line per check and a summary line. Each run leaves the closed test spaces in Herdr's list of recent spaces.
 
-`node test/overrides.mjs` tests the popup, the move engine's failure paths and the right-click menu offline: the menu rows, and `apply.mjs` build, check, rebuild and remove in temporary Herdr homes made from the installed Herdr and, when `HERDR_SRC` names a clone of herdrdev/herdr-app, from its source tags. It never touches your Herdr folder. It needs Node.js 22.15 or newer (`module.registerHooks`).
+`node test/overrides.mjs` tests the popup, the move runner (against a fake `herdr-app`, including its failure paths) and the right-click menu offline: the menu rows, and `apply.mjs` build, check, rebuild and remove in temporary Herdr homes made from the installed Herdr and, when `HERDR_SRC` names a clone of herdrdev/herdr-app, from its source tags. It never touches your Herdr folder. It needs Node.js 22.15 or newer (`module.registerHooks`).
 
 ## Uninstall
 
