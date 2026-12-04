@@ -6,8 +6,7 @@ import {
 
 const STACK = "reopen-tab.stack";
 const CAP = 20;
-// How long a gone tab whose terminal still runs may take to show up in another tab (a move).
-const HOLD = 1500;
+const MOVE_WAIT_MS = 1500;
 const HOST = { mod: "reopen-tab", kind: "window", key: "reopen-tab", keep: true, frame: "none", width: 2, height: 2, at: { x: 0, y: 0 }, props: { role: "host" } };
 
 const stack = () => (Array.isArray(shared(STACK)) ? shared(STACK) : []);
@@ -183,7 +182,7 @@ export default class ReopenTab extends View {
     await hc(["send", made.terminal, e.resume_argv.map(quote).join(" ")]);
   }
 
-  // Entries of tabs closed since the last look; a gone tab whose terminal still runs waits up to HOLD to show up in another tab, which makes it a move.
+  // Entries of tabs closed since the last look; a gone tab whose terminal still runs may be moving (park, then keep), so it waits for that terminal to show up in a tab.
   closed() {
     const snap = snapshot();
     if (!snap) return [];
@@ -198,7 +197,7 @@ export default class ReopenTab extends View {
     const closed = [];
     this.held = this.held.filter((h) => {
       if (h.terminals.some((a) => shown.has(a))) return false;
-      if (now - h.at < HOLD && h.terminals.some((a) => live.has(a))) return true;
+      if (now - h.at < MOVE_WAIT_MS && h.terminals.some((a) => live.has(a))) return true;
       if (h.entry.folder) closed.push(h.entry);
       return false;
     });

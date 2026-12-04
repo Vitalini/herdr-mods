@@ -1,4 +1,4 @@
-// Test only: test/live.mjs installs this as `zz-move-test-stack` with BEFORE and SINCE filled in, and opening it puts back the reopen-tab stack of the run's start plus tabs closed since outside zz-move-test spaces.
+// Test only: test/live.mjs installs this with BEFORE and SINCE filled in; opening it restores the reopen-tab stack, keeping tabs closed since outside zz-move-test spaces.
 import { View, div } from "gpui-kit";
 import { props, closeOverlay, shared, setShared, checking } from "herdr";
 

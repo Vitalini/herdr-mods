@@ -38,7 +38,7 @@ export function hc(args) {
   app.hc.push(args);
   return Promise.resolve(app.hcResult);
 }
-// A runner run: [mode, ...its arguments after the script]. A test can answer other programs with `app.exec`.
+// A runner run: [mode, ...its arguments after the script].
 export function exec(cmd, args, opts) {
   if (app.exec) return app.exec(cmd, args, opts);
   if (cmd !== "/bin/sh" || args[0] !== "-c" || args[2] !== "move-tab") throw new Error(`unexpected exec ${cmd} ${args}`);

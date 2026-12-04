@@ -12,8 +12,7 @@
 // open the move-tab popup with { tab, to } instead, as the menu did up to 558742c: on that
 // code the move stops after the park and the terminal is left without a pane.
 //
-// While the reopen-tab tracker runs, a moved tab must not land on its stack and a closed one
-// must, once; a test mod (test/stack-probe) puts that stack back as it was at the start.
+// The reopen-tab case checks that a moved tab stays off its stack and a closed one lands once; test/stack-probe restores that stack.
 
 import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
@@ -221,7 +220,7 @@ async function shotCase(C) {
   check("side list: closed again, nothing of ours left open", left.length === 0, JSON.stringify(left));
 }
 
-// A tab moved from C to B is not recorded as closed and a tab closed in C is, once; the stack is read after the close shows up, since a save holds every earlier change.
+// The stack is read after the close shows up, since a save holds every earlier change.
 async function reopenCase(B, C) {
   if (!((await status()).overlays ?? []).includes("reopen-tab")) return console.log("SKIP reopen-tab: its tracker is not running");
   const moved = await newTab(C.space, `${PREFIX}-moved`);
