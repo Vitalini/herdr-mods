@@ -6,21 +6,22 @@ Mods for [Herdr](https://herdr.dev), the terminal app. Each mod is one folder un
 |---|---|---|---|
 | `move-tab` | Moves the current tab to another space. The program in it keeps running. Optional right-click menu row "Move to space ▸". | `Cmd+Shift+M` | [docs/move-tab.md](docs/move-tab.md) |
 | `reopen-tab` | Reopens the tab you closed last, in the same space and folder. A Claude Code session in it continues with `claude --resume`. | `Cmd+Shift+T` | [docs/reopen-tab.md](docs/reopen-tab.md) |
+| `jira-pane-links` | Cmd-click `/fin`, `/sms` or `/smsc` in the jira-pane status line to type it into that Claude Code prompt. | — | [docs/jira-pane-links.md](docs/jira-pane-links.md) |
 
 ## Contents
 
 | Path | What it is |
 |---|---|
-| `mods/move-tab/`, `mods/reopen-tab/` | The mods. Each folder is what you copy into `~/.config/herdr-app/mods/`. |
+| `mods/move-tab/`, `mods/reopen-tab/`, `mods/jira-pane-links/` | The mods. Each folder is what you copy into `~/.config/herdr-app/mods/`. |
 | `keys.json` | The key bindings of both mods, as an example. |
 | `overrides/` | Repo tooling: a script that builds patched copies of Herdr's shipped mods. Today it adds the right-click row of `move-tab`. |
 | `extras/claude-code/` | The Claude Code hook that `reopen-tab` uses for `claude --resume`. |
-| `test/` | Tests for `move-tab` and `overrides/`. |
-| `docs/` | One guide and one build recipe per mod. |
+| `test/` | Tests for `move-tab`, `jira-pane-links` and `overrides/`. |
+| `docs/` | One guide per mod. Build recipes exist for `move-tab` and `reopen-tab` only. |
 
 ## Requirements
 
-- Herdr 0.1.20. `move-tab` is tested on 0.1.18 and 0.1.20, `reopen-tab` on 0.1.18.
+- Herdr 0.1.20. `move-tab` is tested on 0.1.18 and 0.1.20, `reopen-tab` on 0.1.18, `jira-pane-links` on 0.1.20.
 - macOS (tested). Linux is expected to work and is not tested.
 - Node.js 22.15 or newer, only for `overrides/` and the tests.
 
@@ -40,7 +41,7 @@ Mods for [Herdr](https://herdr.dev), the terminal app. Each mod is one folder un
    "cmd-shift-m": "mod.open:move-tab",
    ```
 
-   If a key is already bound, pick another one.
+   If a key is already bound, pick another one. `jira-pane-links` needs no key: skip this step.
 
    Keep the clone if you build the overrides below: they are rebuilt and removed from it.
 
@@ -80,12 +81,13 @@ The key is the block's `"id"` in the layout. The value is the block's new `conte
 
 1. If you built the overrides: `node overrides/apply.mjs --remove`.
 2. Delete the mod folder, for example `~/.config/herdr-app/mods/move-tab/`.
-3. Remove the mod's line from `~/.config/herdr-app/keys.json`.
+3. Remove the mod's line from `~/.config/herdr-app/keys.json`. For `jira-pane-links`, remove `"jira-pane-links"` from the layout's `link_handlers` instead.
 4. For `reopen-tab`, also remove the Claude Code hook: see [docs/reopen-tab.md](docs/reopen-tab.md#uninstall).
 
 ## Tests
 
 ```sh
+node test/jira-pane-links.mjs   # offline
 node test/overrides.mjs   # offline; HERDR_SRC=<clone of herdrdev/herdr-app> adds its source tags
 node test/live.mjs        # moves tabs in the running app, only in its own zz-move-test-* spaces
 ```

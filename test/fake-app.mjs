@@ -1,5 +1,5 @@
 // Stands in for the "gpui-kit", "gpui-base" and "herdr" modules so mod code runs in Node.
-// `app` is the fake window. The mod moves tabs only through the runner (`/bin/sh -c RUNNER`);
+// `app` is the fake window. `hc` calls are recorded in `app.hc`. The mod moves tabs only through the runner (`/bin/sh -c RUNNER`);
 // those runs are recorded in `app.runs`, and a sweep prints `app.failures`.
 
 export const app = {};
@@ -9,6 +9,7 @@ export function reset({ spaces, panes, focused = null, props = null, version = "
     spaces, panes, focused, props, version, zoom,
     terminals: panes.map((p) => ({ address: p.terminal, state: "live" })),
     runs: [], failures: "", toasts: [], closed: [], overlays: [], shared: new Map(),
+    hc: [], hcResult: { code: 0, stdout: "", stderr: "" },
   });
 }
 
@@ -27,6 +28,11 @@ export const shared = (key) => app.shared.get(key) ?? null;
 export const setShared = (key, value) => { app.shared.set(key, value); return null; };
 export const theme = () => new Proxy({}, { get: (_t, k) => String(k) });
 export const settings = () => ({ zoom: app.zoom });
+// An `hc` call, recorded in `app.hc` and answered with `app.hcResult`.
+export function hc(args) {
+  app.hc.push(args);
+  return Promise.resolve(app.hcResult);
+}
 // A runner run: [mode, ...its arguments after the script].
 export function exec(cmd, args, opts) {
   if (cmd !== "/bin/sh" || args[0] !== "-c" || args[2] !== "move-tab") throw new Error(`unexpected exec ${cmd} ${args}`);
