@@ -27,7 +27,8 @@ const RECORDS = `${DIR}/records`;
 const COUNTER = ["/bin/sh", "-c", "i=0; while :; do i=$((i+1)); echo zz-tick $i; sleep 1; done"];
 const APP_HOME = process.env.HERDR_APP_HOME ?? join(homedir(), ".config/herdr-app");
 const PROBE = join(APP_HOME, "mods", `${PREFIX}-menu`);
-const APP_RECORDS = "/tmp/herdr-move-tab";
+// The app's runners keep their records here (Herdr passes its TMPDIR, the same as a terminal's).
+const APP_RECORDS = join(tmpdir(), `herdr-move-tab-${process.getuid()}`);
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
