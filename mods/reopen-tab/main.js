@@ -1,11 +1,13 @@
 import { View, div } from "gpui-kit";
 import {
   props, checking, openOverlay, closeOverlay, nextCommand, exec, hc, home,
-  spaces, panes, machines, readTextFile, shared, setShared, notify,
+  spaces, panes, terminals, machines, readTextFile, shared, setShared, notify,
 } from "herdr";
 
 const STACK = "reopen-tab.stack";
 const CAP = 20;
+// How long a gone tab whose terminal still runs may take to show up in another tab (a move).
+const HOLD = 1500;
 const HOST = { mod: "reopen-tab", kind: "window", key: "reopen-tab", keep: true, frame: "none", width: 2, height: 2, at: { x: 0, y: 0 }, props: { role: "host" } };
 
 const stack = () => (Array.isArray(shared(STACK)) ? shared(STACK) : []);
@@ -74,6 +76,7 @@ export default class ReopenTab extends View {
     this.lastResume = new Map();
     this.restored = new Map();
     this.prev = null;
+    this.held = [];
     cx.spawn(async () => {
       await this.readResume();
       await prune().catch(() => {});
@@ -84,7 +87,7 @@ export default class ReopenTab extends View {
       for (;;) {
         if ((await nextCommand()) !== "reopen") continue;
         try {
-          this.diff(cx);
+          await this.settle(cx);
           await this.reopen();
         } catch (err) {
           notify({ title: "Reopen failed", body: String(err?.message ?? err), level: "error" });
@@ -120,6 +123,7 @@ export default class ReopenTab extends View {
   }
 
   push(entries) {
+    if (!entries.length) return;
     let s = stack();
     for (const e of entries) {
       const id = sessionOf(e.resume_argv);
@@ -179,13 +183,41 @@ export default class ReopenTab extends View {
     await hc(["send", made.terminal, e.resume_argv.map(quote).join(" ")]);
   }
 
-  // A tab gone since the last look was closed; redraws stop while the window is hidden, so a timer checks too.
-  diff(cx) {
+  // Entries of tabs closed since the last look; a gone tab whose terminal still runs waits up to HOLD to show up in another tab, which makes it a move.
+  closed() {
     const snap = snapshot();
-    if (!snap) return;
-    const closed = this.prev ? [...this.prev].filter(([id]) => !snap.has(id)).map(([, t]) => this.entry(t)).filter((e) => e.folder) : [];
+    if (!snap) return [];
+    const now = Date.now();
+    for (const [id, t] of this.prev ?? []) {
+      if (!snap.has(id)) this.held.push({ at: now, terminals: t.panes.map((p) => p.terminal), entry: this.entry(t) });
+    }
     this.prev = snap;
+    if (!this.held.length) return [];
+    const shown = new Set(panes().map((p) => p.terminal));
+    const live = new Set(terminals().map((t) => t.address));
+    const closed = [];
+    this.held = this.held.filter((h) => {
+      if (h.terminals.some((a) => shown.has(a))) return false;
+      if (now - h.at < HOLD && h.terminals.some((a) => live.has(a))) return true;
+      if (h.entry.folder) closed.push(h.entry);
+      return false;
+    });
+    return closed;
+  }
+
+  // Redraws stop while the window is hidden, so a timer checks too.
+  diff(cx) {
+    const closed = this.closed();
     if (closed.length) cx.spawn(async () => this.push(closed));
+  }
+
+  // Decides every held tab first, so a reopen right after a close gets that tab.
+  async settle(cx) {
+    for (;;) {
+      this.push(this.closed());
+      if (!this.held.length) return;
+      await cx.sleep(100);
+    }
   }
 
   render(cx) {

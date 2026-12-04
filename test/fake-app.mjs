@@ -9,7 +9,7 @@ export function reset({ spaces, panes, focused = null, props = null, version = "
     spaces, panes, focused, props, version, zoom,
     terminals: panes.map((p) => ({ address: p.terminal, state: "live" })),
     runs: [], failures: "", toasts: [], closed: [], overlays: [], shared: new Map(),
-    hc: [], hcResult: { code: 0, stdout: "", stderr: "" },
+    hc: [], hcResult: { code: 0, stdout: "", stderr: "" }, exec: null, command: null,
   });
 }
 
@@ -28,13 +28,19 @@ export const shared = (key) => app.shared.get(key) ?? null;
 export const setShared = (key, value) => { app.shared.set(key, value); return null; };
 export const theme = () => new Proxy({}, { get: (_t, k) => String(k) });
 export const settings = () => ({ zoom: app.zoom });
+export const home = () => "/home/fake";
+export const machines = () => [{ name: null, layout: "ready" }];
+export const readTextFile = () => Promise.resolve(null);
+// The next key command: a test sends it with `app.command("reopen")`.
+export const nextCommand = () => new Promise((resolve) => { app.command = resolve; });
 // An `hc` call, recorded in `app.hc` and answered with `app.hcResult`.
 export function hc(args) {
   app.hc.push(args);
   return Promise.resolve(app.hcResult);
 }
-// A runner run: [mode, ...its arguments after the script].
+// A runner run: [mode, ...its arguments after the script]. A test can answer other programs with `app.exec`.
 export function exec(cmd, args, opts) {
+  if (app.exec) return app.exec(cmd, args, opts);
   if (cmd !== "/bin/sh" || args[0] !== "-c" || args[2] !== "move-tab") throw new Error(`unexpected exec ${cmd} ${args}`);
   app.runs.push({ args: args.slice(3), opts });
   return Promise.resolve({ code: 0, stdout: args[3] === "sweep" ? app.failures : "", stderr: "" });

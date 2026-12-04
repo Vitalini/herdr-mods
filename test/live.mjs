@@ -11,6 +11,9 @@
 // screenshot. LIVE_OLD_PATH=1 makes it
 // open the move-tab popup with { tab, to } instead, as the menu did up to 558742c: on that
 // code the move stops after the park and the terminal is left without a pane.
+//
+// While the reopen-tab tracker runs, a moved tab must not land on its stack and a closed one
+// must, once; a test mod (test/stack-probe) puts that stack back as it was at the start.
 
 import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
@@ -27,6 +30,8 @@ const RECORDS = `${DIR}/records`;
 const COUNTER = ["/bin/sh", "-c", "i=0; while :; do i=$((i+1)); echo zz-tick $i; sleep 1; done"];
 const APP_HOME = process.env.HERDR_APP_HOME ?? join(homedir(), ".config/herdr-app");
 const PROBE = join(APP_HOME, "mods", `${PREFIX}-menu`);
+const STACK_PROBE = join(APP_HOME, "mods", `${PREFIX}-stack`);
+const SINCE = Date.now();
 // The app's runners keep their records here (Herdr passes its TMPDIR, the same as a terminal's).
 const APP_RECORDS = join(tmpdir(), `herdr-move-tab-${process.getuid()}`);
 const REPO = fileURLToPath(new URL("..", import.meta.url));
@@ -36,6 +41,9 @@ const json = async (cmd, args) => JSON.parse((await sh(cmd, args)).stdout || "{}
 const ls = () => json("herdr-app", ["ls"]);
 const status = () => json("herdr-app", ["status"]);
 const hcGet = (t) => json("hc", ["get", t, "--json"]);
+// The reopen-tab stack as Herdr last saved it, and the entries of this run's closed tabs in it.
+const stackNow = () => (existsSync(join(APP_HOME, "shared.json")) && JSON.parse(readFileSync(join(APP_HOME, "shared.json"), "utf8"))["reopen-tab.stack"]) || [];
+const ownEntries = () => stackNow().filter((e) => e.closed_at >= SINCE && String(e.space_name).startsWith(PREFIX));
 
 // Only what this run made may be touched.
 const mine = { spaces: new Set(), terminals: new Set() };
@@ -213,8 +221,27 @@ async function shotCase(C) {
   check("side list: closed again, nothing of ours left open", left.length === 0, JSON.stringify(left));
 }
 
+// A tab moved from C to B is not recorded as closed and a tab closed in C is, once; the stack is read after the close shows up, since a save holds every earlier change.
+async function reopenCase(B, C) {
+  if (!((await status()).overlays ?? []).includes("reopen-tab")) return console.log("SKIP reopen-tab: its tracker is not running");
+  const moved = await newTab(C.space, `${PREFIX}-moved`);
+  const closed = await newTab(C.space, `${PREFIX}-closed`);
+  await sleep(2000);
+  const m = await model();
+  const r = await runner(inspect(m.spaces, m.panes, (await tabOf(moved.terminal)).tab.id).source, B.space);
+  await sleep(3000); // longer than the tracker waits for a gone tab's running terminal
+  const t0 = Date.now();
+  await guarded("tab.close", { id: (await tabOf(closed.terminal)).tab.id, confirmed: true });
+  while (Date.now() - t0 < 6000 && !ownEntries().length) await sleep(100);
+  const ms = Date.now() - t0;
+  await sleep(2000);
+  const added = ownEntries().map((e) => e.tab_name);
+  check("reopen-tab: a moved tab is not recorded as closed, a closed tab once", r.code === 0 && added.join() === `${PREFIX}-closed`, `recorded [${added}] ${ms} ms after the close`);
+}
+
 async function main() {
   const start = await status();
+  const startStack = stackNow();
   const startLs = await ls();
   if (JSON.stringify(startLs.spaces).includes(PREFIX)) throw new Error(`ABORT: something named ${PREFIX} exists already`);
   const foreign = existsSync(APP_RECORDS) ? readdirSync(APP_RECORDS).filter((f) => f.endsWith(".lock")) : [];
@@ -228,6 +255,10 @@ async function main() {
   writeFileSync(join(PROBE, "main.js"), process.env.LIVE_OLD_PATH ? probe.replace("const OLD = false;", "const OLD = true;") : probe);
   cpSync(join(REPO, "overrides/move-tab-menu.js"), join(PROBE, "move-tab-menu.js"));
   cpSync(join(REPO, "mods/move-tab/move.js"), join(PROBE, "move.js"));
+  mkdirSync(STACK_PROBE, { recursive: true });
+  cpSync(join(REPO, "test/stack-probe/mod.json"), join(STACK_PROBE, "mod.json"));
+  writeFileSync(join(STACK_PROBE, "main.js"), readFileSync(join(REPO, "test/stack-probe/main.js"), "utf8")
+    .replace("const BEFORE = null;", `const BEFORE = ${JSON.stringify(startStack)};`).replace("const SINCE = Infinity;", `const SINCE = ${SINCE};`));
   try {
     const A = await newSpace("A", `${PREFIX}-1`);
     const t2 = await newTab(A.space); // unnamed
@@ -238,6 +269,7 @@ async function main() {
     await guarded("pane.rename", { pane: pane1, name: `${PREFIX}-pane` });
     await sleep(15000);
 
+    await reopenCase(B, C);
     await shotCase(C);
     await menuCase(A, B, 3);
 
@@ -298,7 +330,14 @@ async function main() {
     }
     const restore = [["space.select", { id: start.space }], ["tab.select", { id: start.tab }], ["pane.focus", { pane: start.focused_pane }]];
     for (const [name, args] of restore) if (args.id ?? args.pane) await sh("herdr-app", ["do", name, JSON.stringify(args)]).catch(() => {});
+    // The closes above reach the reopen-tab stack within the tracker's wait; then put it back.
+    await sleep(3000);
+    await sh("herdr-app", ["do", "mod.open", JSON.stringify({ name: `${PREFIX}-stack` })]).catch(() => {});
+    for (let i = 0; i < 50 && ownEntries().length; i++) await sleep(100);
+    const kept = stackNow().filter((e) => !(e.closed_at >= SINCE));
+    check("reopen-tab stack as before the run", JSON.stringify(kept) === JSON.stringify(startStack) && !ownEntries().length, `${kept.length} entries from before the run, ${startStack.length} before, ${ownEntries().length} of the run's`);
     rmSync(PROBE, { recursive: true, force: true });
+    rmSync(STACK_PROBE, { recursive: true, force: true });
     rmSync(DIR, { recursive: true, force: true });
     for (const t of mine.terminals) rmSync(`${APP_RECORDS}/${t}.lock`, { recursive: true, force: true });
     await sleep(500);
