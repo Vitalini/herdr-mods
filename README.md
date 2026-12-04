@@ -58,11 +58,11 @@ Note: after any edit, Herdr treats `keys.json` as yours and stops adding new def
 
 ## Right-click menu (optional)
 
-Right-click a tab: the menu has one more row, **Move to space ▸**. Click it, or rest the pointer on it for 300 ms, and a second menu opens at the pointer with the other spaces on the same machine. Its first row, **Back**, opens the tab menu again. Click a space and that tab moves there, also when it is not the active tab. Nothing is shown while it moves; only a failure shows a toast. The list shows up to 7 spaces; with more, its last row **More…** opens the `Cmd+Shift+M` popup for that tab. The same rules apply: a tab with splits is not moved (a toast says why), and the last tab of a space asks first ("Move and close «Space»").
+Right-click a tab: the menu has one more row, **Move to space ▸**. Click it, or rest the pointer on it for 300 ms, and the other spaces on the same machine open beside the menu, level with that row: on the right, or on the left when the window has no room on the right. The tab menu stays as it is. Move the pointer to another row of the menu and the list closes after 180 ms (a diagonal move toward the list does not close it). Click a space and that tab moves there, also when it is not the active tab. Nothing is shown while it moves; only a failure shows a toast. The list shows up to 8 rows; with more spaces, its last row **More…** opens the `Cmd+Shift+M` popup for that tab. Keys: Right or Enter on the row opens the list, Up and Down move in it, Enter picks, Left closes it, Esc closes everything. The same rules apply: a tab with splits is not moved (a toast says why), and the last tab of a space asks first ("Move and close «Space»").
 
 Herdr's tab menu is fixed and mods cannot add rows to it yet ([herdrdev/herdr-app#1596](https://github.com/herdrdev/herdr-app/issues/1596)). So a script copies three of Herdr's own installed files under new names, patches them, and switches the window to the copy of the layout:
 
-- `mods/menu-move-tab/`: the `menu` mod, with the move row and the space list.
+- `mods/menu-move-tab/`: the `menu` mod, with the move row and the space list beside the menu.
 - `mods/<tab bar>-move-tab/`: the tab bar of the `main` layout (`sheet-tabs` on Herdr 0.1.20, `tabs` on 0.1.18), opening that menu on right-click.
 - `layouts/main-move-tab.json`: the `main` layout with that tab bar.
 
@@ -163,7 +163,7 @@ Herdr runs every terminal in herdr-core, apart from the window. The mod takes th
 
 ## Status
 
-Tested on Herdr 0.1.18 and 0.1.20 / macOS with the live test. The right-click menu is built and checked on 0.1.20; its rows and the move were checked live by opening the menu mods as tabs. Not yet verified: a real right-click and a real key press, by a person, in daily use.
+Tested on Herdr 0.1.18 and 0.1.20 / macOS with the live test. The right-click menu is built and checked on 0.1.20; the live test opens it with the space list beside it (screenshot) and moves the active tab through the same code as a click on a space. Not yet verified: a real right-click, the hover and grace timers and the keys by a person, and the list on the left near the window's right edge.
 
 ## License
 
