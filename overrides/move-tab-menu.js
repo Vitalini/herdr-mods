@@ -69,7 +69,7 @@ const openPopup = (args) =>
 // A menu acts once: a hover timer that fires after a click, or a second click, would start a
 // second move.
 export function chooseOnce(menu) {
-  menu.moveHover?.cancel();
+  cancelTimers(menu);
   if (menu.moveChosen) return false;
   menu.moveChosen = true;
   return true;
@@ -107,14 +107,15 @@ function closeSide(menu, cx) {
 }
 
 // The pointer entered (`hovered`) or left row `i` of the menu. Resting on the move row opens the
-// list; entering another row while the list is open closes it after GRACE_MS.
+// list; entering another row while the list is open closes it after GRACE_MS, unless the keyboard
+// is in the list.
 export function hoverMove(menu, i, it, hovered, cx) {
   if (isMoveRow(it)) {
     cancelTimers(menu);
     if (hovered && !menu.moveOpen) menu.moveHover = cx.timer.after(HOVER_MS, (cx) => openSide(menu, i, it, cx));
   } else if (hovered) {
     cancelTimers(menu);
-    if (menu.moveOpen) menu.moveGrace = cx.timer.after(GRACE_MS, (cx) => closeSide(menu, cx));
+    if (menu.moveOpen && !menu.moveKeys) menu.moveGrace = cx.timer.after(GRACE_MS, (cx) => closeSide(menu, cx));
   }
 }
 
@@ -137,6 +138,11 @@ export function moveKey(menu, e, list, cx) {
   const it = list[menu.at];
   if (menu.moveOpen && menu.moveKeys) {
     const rows = spaceRows(it?.[2]?.tab);
+    // The other spaces went away while the list was open: hand the keys back to the menu.
+    if (!rows.length) {
+      closeSide(menu, cx);
+      return false;
+    }
     if (e.key === "down") menu.moveAt = (menu.moveAt + 1) % rows.length;
     else if (e.key === "up") menu.moveAt = (menu.moveAt + rows.length - 1) % rows.length;
     else if (e.key === "enter") rows[menu.moveAt] && pick(menu, rows[menu.moveAt].args);
