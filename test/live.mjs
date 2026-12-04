@@ -6,7 +6,9 @@
 //
 // The menu case runs the real menu path inside the app: a test mod (test/menu-probe) opens as
 // a popup, closes itself and handles a space row with the menu adapter's openMove(), as the
-// tab menu's space list does, for the ACTIVE tab of the shown space. LIVE_OLD_PATH=1 makes it
+// tab menu's space list does, for the ACTIVE tab of the shown space. For a tab named
+// zz-move-test-shot it opens the generated tab menu with the space list open instead, for a
+// screenshot. LIVE_OLD_PATH=1 makes it
 // open the move-tab popup with { tab, to } instead, as the menu did up to 558742c: on that
 // code the move stops after the park and the terminal is left without a pane.
 
@@ -181,6 +183,35 @@ async function menuCase(A, B, times) {
   console.log(`screenshot after the menu case: ${shot}`);
 }
 
+// The tab menu with the space list open beside it, for a screenshot: the probe opens the
+// generated menu for a tab named zz-move-test-shot (in space C, where no other case counts
+// tabs). Then the menu is closed again, and nothing of ours may stay on screen.
+async function shotCase(C) {
+  const t = await newTab(C.space, `${PREFIX}-shot`);
+  await sleep(1500);
+  const at = await tabOf(t.terminal);
+  await guarded("space.select", { id: C.space });
+  await guarded("tab.select", { id: at.tab.id });
+  await guarded("pane.focus", { pane: at.pane.pane });
+  const before = new Set((await status()).overlays ?? []);
+  await sh("herdr-app", ["do", "mod.open", JSON.stringify({ name: `${PREFIX}-menu` })]);
+  await sleep(1500);
+  const opened = ((await status()).overlays ?? []).filter((o) => !before.has(o));
+  const shot = join(tmpdir(), `${PREFIX}-side-list.png`);
+  await sh("herdr-app", ["shot", shot]).catch(() => {});
+  console.log(`screenshot of the tab menu with the list beside it: ${shot}`);
+  check("side list: the probe opened one menu popup", opened.length === 1, JSON.stringify(opened));
+  // `status` names an overlay by its mod, not its id; `overlay.close` with no id closes the
+  // newest popup or dialog. Only when that is the menu this case opened.
+  if ((await status()).overlays?.at(-1) === "menu-move-tab" && opened.length === 1) await sh("herdr-app", ["do", "overlay.close", "{}"]);
+  await sleep(500);
+  const left = ((await status()).overlays ?? []).filter((o) => !before.has(o));
+  const closedShot = join(tmpdir(), `${PREFIX}-side-list-closed.png`);
+  await sh("herdr-app", ["shot", closedShot]).catch(() => {});
+  console.log(`screenshot after closing it: ${closedShot}`);
+  check("side list: closed again, nothing of ours left open", left.length === 0, JSON.stringify(left));
+}
+
 async function main() {
   const start = await status();
   const startLs = await ls();
@@ -206,6 +237,7 @@ async function main() {
     await guarded("pane.rename", { pane: pane1, name: `${PREFIX}-pane` });
     await sleep(15000);
 
+    await shotCase(C);
     await menuCase(A, B, 3);
 
     // Named tab with a named pane.
