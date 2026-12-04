@@ -292,7 +292,7 @@ await test("the move row opens the space list next to it; a space row opens the 
   assert.deepEqual(list.props, { tab: "move-tab", target: { id: "t2" } });
   const rows = menu.spaceItems(list.props.target);
   assert.deepEqual(rows, [
-    ["‹ Back", "move-tab", { tab: "t2", back: true }],
+    ["Back", "move-tab", { tab: "t2", back: true }],
     ["Beta", "move-tab", { tab: "t2", to: "s2" }],
     ["Gamma", "move-tab", { tab: "t2", to: "s3" }],
   ]);
@@ -309,7 +309,7 @@ await test("Back reopens the tab menu for the same tab; it is not one of the 8 c
   fake.reset({ ...many, focused: { space: "s1", tab: "t1" } });
   const rows = menu.spaceItems({ id: "t2" });
   assert.equal(rows.length, 9);
-  assert.equal(rows[0][0], "‹ Back");
+  assert.equal(rows[0][0], "Back");
   assert.equal(rows[8][0], "More…");
   menu.openMove(rows[0][2]);
   const back = fake.app.overlays[0];

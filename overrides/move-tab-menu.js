@@ -31,10 +31,10 @@ export function moveItems(target) {
   return menuEntries(spaces(), target?.id).length ? [["Move to space ▸", "move-tab", { tab: target.id, list: true }]] : [];
 }
 
-// The space list: "‹ Back" to the tab menu, then one row per other space, capped, "More…" last.
+// The space list: "Back" to the tab menu, then one row per other space, capped, "More…" last.
 export function spaceItems(target) {
   const rows = menuEntries(spaces(), target?.id).map((e) => [e.label, "move-tab", e.args]);
-  return rows.length ? [["‹ Back", "move-tab", { tab: target.id, back: true }], ...rows] : [];
+  return rows.length ? [["Back", "move-tab", { tab: target.id, back: true }], ...rows] : [];
 }
 
 // Icons from Herdr's own set: a folder for a space, a left chevron for Back, a search glass
