@@ -170,19 +170,26 @@ function modHolders(node, out = []) {
 
 // Optional user file in the Herdr home: {"layout_blocks": {"<block id>": {"mod": "<name>", "props": {…}}}}
 // gives a block of the generated layout to another installed mod (a sidebar mod, for one).
-// An entry that cannot apply is left out with a note; the build goes on.
+// Anything in it that cannot apply stops the build before the first write.
 export const USER_FILE = "herdr-mods.json";
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 function swapBlocks(home, layout, keep) {
   const notes = [];
   const path = join(home, USER_FILE);
   if (!existsSync(path)) return notes;
-  let blocks;
+  const bad = (why) => stop(`${USER_FILE}: ${why}. Fix it or delete it, then run this again`);
+  let user;
   try {
-    blocks = JSON.parse(readFileSync(path, "utf8")).layout_blocks ?? {};
+    user = JSON.parse(readFileSync(path, "utf8").replace(/^﻿/, ""));
   } catch (err) {
-    return [`${USER_FILE}: not JSON (${err.message}); built without block swaps`];
+    bad(`not JSON (${err.message})`);
   }
+  if (!isObject(user)) bad("want a JSON object");
+  const unknown = Object.keys(user).filter((k) => k !== "layout_blocks");
+  if (unknown.length) bad(`unknown key ${JSON.stringify(unknown[0])}, the only key is "layout_blocks"`);
+  const blocks = user.layout_blocks ?? {};
+  if (!isObject(blocks)) bad(`"layout_blocks" must be an object`);
   const nodes = [];
   const find = (n) => {
     if (Array.isArray(n)) n.forEach(find);
@@ -193,14 +200,18 @@ function swapBlocks(home, layout, keep) {
   };
   find(layout);
   for (const [id, spec] of Object.entries(blocks)) {
-    const skip = (why) => notes.push(`${USER_FILE}: block "${id}" left as shipped: ${why}`);
-    const { mod, props } = spec ?? {};
-    if (typeof mod !== "string" || !/^[\w.-]+$/.test(mod)) { skip("\"mod\" must be a mod folder name"); continue; }
-    if (props !== undefined && (!props || typeof props !== "object" || Array.isArray(props))) { skip("\"props\" must be an object"); continue; }
-    if (!existsSync(join(home, "mods", mod, "mod.json"))) { skip(`no mods/${mod}/mod.json`); continue; }
+    const no = (why) => bad(`block ${JSON.stringify(id)}: ${why}`);
+    if (!isObject(spec)) no(`want {"mod": "<mod folder name>"}`);
+    const extra = Object.keys(spec).filter((k) => k !== "mod" && k !== "props");
+    if (extra.length) no(`unknown key ${JSON.stringify(extra[0])}, use "mod" and "props"`);
+    const { mod, props } = spec;
+    if (typeof mod !== "string" || !/^[A-Za-z0-9_][\w.-]*$/.test(mod)) no(`"mod" must be a mod folder name, got ${JSON.stringify(mod)}`);
+    if (props !== undefined && !isObject(props)) no(`"props" must be an object`);
+    if (!existsSync(join(home, "mods", mod, "mod.json"))) no(`no mods/${mod}/mod.json`);
     const found = nodes.filter((n) => n.id === id);
-    if (found.length !== 1) { skip(`found ${found.length} times in layouts/${LAYOUT}.json, want 1`); continue; }
-    if (found[0].content === keep) { skip("it holds the tab bar this build patches"); continue; }
+    if (found.length !== 1) no(`found ${found.length} times in layouts/${LAYOUT}.json, want 1`);
+    if (typeof found[0].content?.mod !== "string") no("it holds Herdr's own content, not a mod");
+    if (modHolders(found[0]).includes(keep)) no("it holds the tab bar this build patches");
     found[0].content = { mod, ...(props ? { props } : {}) };
     notes.push(`${USER_FILE}: block "${id}" uses mod ${mod}`);
   }

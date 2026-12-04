@@ -864,14 +864,16 @@ function blockCases(src) {
   const find = (n) => {
     if (Array.isArray(n)) n.forEach(find);
     else if (n && typeof n === "object") {
-      if (n.type === "block" && typeof n.id === "string" && n.content?.mod) blocks.push(n);
+      if (n.type === "block" && typeof n.id === "string") blocks.push(n);
       Object.values(n).forEach(find);
     }
   };
   find(JSON.parse(src.layout));
-  const target = blocks.find((b) => b.id === "spaces") ?? blocks.find((b) => b.content.mod !== tabbar);
-  const barBlock = blocks.find((b) => b.content.mod === tabbar);
-  return test(`[${src.name}] herdr-mods.json swaps a block, survives a rebuild, skips what cannot apply`, () => {
+  const modBlocks = blocks.filter((b) => typeof b.content?.mod === "string");
+  const target = modBlocks.find((b) => b.id === "spaces") ?? modBlocks.find((b) => b.content.mod !== tabbar);
+  const barBlock = modBlocks.find((b) => b.content.mod === tabbar);
+  const ownBlock = blocks.find((b) => typeof b.content?.mod !== "string");
+  return test(`[${src.name}] herdr-mods.json swaps a block and survives a rebuild; a bad file stops the build and changes nothing`, () => {
     const home = newHome(src);
     const write = (value) => writeFileSync(join(home, "herdr-mods.json"), typeof value === "string" ? value : JSON.stringify(value));
     const blockOf = () => {
@@ -888,31 +890,54 @@ function blockCases(src) {
     };
     mkdirSync(join(home, "mods/zz-side"), { recursive: true });
     writeFileSync(join(home, "mods/zz-side/mod.json"), '{"place":"none"}');
-    write({ layout_blocks: { [target.id]: { mod: "zz-side", props: { part: "x" } }, "zz-no-such-block": { mod: "zz-side" }, ...(barBlock ? { [barBlock.id]: { mod: "zz-side" } } : {}) } });
+    const swap = { mod: "zz-side", props: { part: "x" } };
+    write({ layout_blocks: { [target.id]: swap } });
 
     const built = apply(home, version);
     assert.equal(built.code, 0, built.out);
     assert.ok(built.out.includes(`note: herdr-mods.json: block "${target.id}" uses mod zz-side`), built.out);
-    assert.ok(built.out.includes('block "zz-no-such-block" left as shipped: found 0 times'), built.out);
-    if (barBlock) assert.ok(built.out.includes(`block "${barBlock.id}" left as shipped: it holds the tab bar`), built.out);
-    assert.deepEqual(blockOf(), { mod: "zz-side", props: { part: "x" } });
+    assert.deepEqual(blockOf(), swap);
     const text = readFileSync(join(home, "layouts/main-move-tab.json"), "utf8");
     assert.ok(once(text, `"mod": "${tabbar}-move-tab"`), "tab bar still on the clone");
     assert.equal(apply(home, version, "--check").out, `OK ${src.version}`);
     assert.match(apply(home, version).out, /unchanged/, "a rebuild keeps the swap");
-    assert.deepEqual(blockOf(), { mod: "zz-side", props: { part: "x" } });
+    assert.deepEqual(blockOf(), swap);
 
-    write({ layout_blocks: { [target.id]: { mod: "zz-missing" } } });
-    const missing = apply(home, version);
-    assert.equal(missing.code, 0, missing.out);
-    assert.ok(missing.out.includes(`block "${target.id}" left as shipped: no mods/zz-missing/mod.json`), missing.out);
-    assert.deepEqual(blockOf(), target.content);
+    // Each bad file stops the build: exit 1, a message that names the problem, the home as it was.
+    const entry = (spec) => ({ layout_blocks: { [target.id]: spec } });
+    const bad = [
+      ["{ not json", /herdr-mods\.json: not JSON/],
+      ["null", /want a JSON object/],
+      ["[]", /want a JSON object/],
+      [{ layout_block: {} }, /unknown key "layout_block"/],
+      [{ layout_blocks: [] }, /"layout_blocks" must be an object/],
+      [entry("zz-side"), /want \{"mod"/],
+      [entry({ mod: "zz-side", prop: {} }), /unknown key "prop"/],
+      [entry({ mod: 5 }), /"mod" must be a mod folder name/],
+      [entry({ mod: ".." }), /"mod" must be a mod folder name/],
+      [entry({ mod: "../zz-side" }), /"mod" must be a mod folder name/],
+      [entry({ mod: "zz-side/x" }), /"mod" must be a mod folder name/],
+      [entry({ mod: "zz-side", props: [] }), /"props" must be an object/],
+      [entry({ mod: "zz-missing" }), /no mods\/zz-missing\/mod\.json/],
+      [{ layout_blocks: { [target.id]: swap, "zz-no-such-block": swap } }, /block "zz-no-such-block": found 0 times/],
+      ...(barBlock ? [[{ layout_blocks: { [barBlock.id]: swap } }, /holds the tab bar this build patches/]] : []),
+      ...(ownBlock ? [[{ layout_blocks: { [ownBlock.id]: swap } }, /holds Herdr's own content/]] : []),
+    ];
+    const before = treeHash(home, (rel) => rel !== "herdr-mods.json");
+    for (const [file, why] of bad) {
+      write(file);
+      const r = apply(home, version);
+      assert.equal(r.code, 1, `${JSON.stringify(file)}: ${r.out}`);
+      assert.match(r.out, why);
+      assert.match(r.out, /nothing changed$/);
+      assert.equal(treeHash(home, (rel) => rel !== "herdr-mods.json"), before, `${JSON.stringify(file)} changed the home`);
+    }
+    assert.deepEqual(blockOf(), swap);
 
-    write("{ not json");
-    const bad = apply(home, version);
-    assert.equal(bad.code, 0, bad.out);
-    assert.match(bad.out, /herdr-mods\.json: not JSON/);
-    assert.deepEqual(blockOf(), target.content);
+    rmSync(join(home, "herdr-mods.json"));
+    const undone = apply(home, version);
+    assert.equal(undone.code, 0, undone.out);
+    assert.deepEqual(blockOf(), target.content, "without the file the block is as shipped again");
   });
 }
 

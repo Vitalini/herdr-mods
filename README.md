@@ -75,7 +75,7 @@ Switching the layout closes the kept windows of other mods. After the first buil
 { "layout_blocks": { "spaces": { "mod": "space-groups" } } }
 ```
 
-The key is the block's `"id"` in the layout. The value is the block's new `content`: `mod`, and `props` if the mod needs them. Each build applies it. An entry whose mod folder is not installed, or whose block id is not found once, is skipped with a note; the block stays as shipped. To undo, delete the entry or the file and run the build again.
+The key is the block's `"id"` in the layout. The value is the block's new `content`: `mod`, and `props` if the mod needs them. Each build applies it. Only a block that holds a mod can change, and not the tab bar. If the file is not valid JSON, has a wrong type or an unknown key, names a mod folder that is not installed or a block id that is not found once, the build stops with a message and writes nothing: the layout stays as the last build made it. To undo, delete the entry or the file and run the build again.
 
 ## Uninstall
 
