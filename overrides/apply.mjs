@@ -168,6 +168,45 @@ function modHolders(node, out = []) {
   return out;
 }
 
+// Optional user file in the Herdr home: {"layout_blocks": {"<block id>": {"mod": "<name>", "props": {…}}}}
+// gives a block of the generated layout to another installed mod (a sidebar mod, for one).
+// An entry that cannot apply is left out with a note; the build goes on.
+export const USER_FILE = "herdr-mods.json";
+
+function swapBlocks(home, layout, keep) {
+  const notes = [];
+  const path = join(home, USER_FILE);
+  if (!existsSync(path)) return notes;
+  let blocks;
+  try {
+    blocks = JSON.parse(readFileSync(path, "utf8")).layout_blocks ?? {};
+  } catch (err) {
+    return [`${USER_FILE}: not JSON (${err.message}); built without block swaps`];
+  }
+  const nodes = [];
+  const find = (n) => {
+    if (Array.isArray(n)) n.forEach(find);
+    else if (n && typeof n === "object") {
+      if (n.type === "block" && typeof n.id === "string") nodes.push(n);
+      Object.values(n).forEach(find);
+    }
+  };
+  find(layout);
+  for (const [id, spec] of Object.entries(blocks)) {
+    const skip = (why) => notes.push(`${USER_FILE}: block "${id}" left as shipped: ${why}`);
+    const { mod, props } = spec ?? {};
+    if (typeof mod !== "string" || !/^[\w.-]+$/.test(mod)) { skip("\"mod\" must be a mod folder name"); continue; }
+    if (props !== undefined && (!props || typeof props !== "object" || Array.isArray(props))) { skip("\"props\" must be an object"); continue; }
+    if (!existsSync(join(home, "mods", mod, "mod.json"))) { skip(`no mods/${mod}/mod.json`); continue; }
+    const found = nodes.filter((n) => n.id === id);
+    if (found.length !== 1) { skip(`found ${found.length} times in layouts/${LAYOUT}.json, want 1`); continue; }
+    if (found[0].content === keep) { skip("it holds the tab bar this build patches"); continue; }
+    found[0].content = { mod, ...(props ? { props } : {}) };
+    notes.push(`${USER_FILE}: block "${id}" uses mod ${mod}`);
+  }
+  return notes;
+}
+
 // Everything the build writes, in memory. Nothing is read from or written to the app's state.
 export function build(home, version) {
   if (!existsSync(join(home, "mods/move-tab/mod.json"))) {
@@ -204,13 +243,14 @@ export function build(home, version) {
   const bar = cloneMod(tabbar, tabbarTo, shippedFiles(home, installed, tabbar), TABBAR_HUNKS, version);
 
   tabbarNodes[0].mod = tabbarTo;
+  const notes = swapBlocks(home, layout, tabbarNodes[0]);
   layout.cloned_from = { name: LAYOUT, version };
   const meta = {
     version, tabbar, mods: [MENU_TO, tabbarTo], layout: LAYOUT_TO,
     sources: Object.fromEntries([MENU, tabbar, `layout:${LAYOUT}`].map((k) => [k, installed[k]])),
   };
   menu[META] = Buffer.from(JSON.stringify(meta, null, 2) + "\n");
-  return { meta, mods: { [MENU_TO]: menu, [tabbarTo]: bar }, layout: JSON.stringify(layout, null, 2) + "\n" };
+  return { meta, notes, mods: { [MENU_TO]: menu, [tabbarTo]: bar }, layout: JSON.stringify(layout, null, 2) + "\n" };
 }
 
 const generatedMeta = (home) => readJson(join(home, "mods", MENU_TO, META));
@@ -299,6 +339,7 @@ function runBuild(home) {
   const old = generatedMeta(home);
   const names = `${out.meta.mods.join(", ")}, layouts/${LAYOUT_TO}.json`;
   const switchTo = () => showLayout(home, LAYOUT_TO, { names: out.meta.mods });
+  for (const note of out.notes) console.log(`note: ${note}`);
   if (current(home, out, old)) {
     console.log(`${names} for Herdr ${version}`);
     console.log(["unchanged", switchTo()].filter(Boolean).join("; "));

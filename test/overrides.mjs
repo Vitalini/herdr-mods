@@ -856,6 +856,66 @@ function failCases(src) {
   ]);
 }
 
+// herdr-mods.json in the home gives a block of the generated layout to another mod, at every build.
+function blockCases(src) {
+  const version = src.ownVersion ? null : src.version;
+  const tabbar = tabbarOf(src);
+  const blocks = [];
+  const find = (n) => {
+    if (Array.isArray(n)) n.forEach(find);
+    else if (n && typeof n === "object") {
+      if (n.type === "block" && typeof n.id === "string" && n.content?.mod) blocks.push(n);
+      Object.values(n).forEach(find);
+    }
+  };
+  find(JSON.parse(src.layout));
+  const target = blocks.find((b) => b.id === "spaces") ?? blocks.find((b) => b.content.mod !== tabbar);
+  const barBlock = blocks.find((b) => b.content.mod === tabbar);
+  return test(`[${src.name}] herdr-mods.json swaps a block, survives a rebuild, skips what cannot apply`, () => {
+    const home = newHome(src);
+    const write = (value) => writeFileSync(join(home, "herdr-mods.json"), typeof value === "string" ? value : JSON.stringify(value));
+    const blockOf = () => {
+      const found = [];
+      const walk = (n) => {
+        if (Array.isArray(n)) n.forEach(walk);
+        else if (n && typeof n === "object") {
+          if (n.type === "block" && n.id === target.id) found.push(n);
+          Object.values(n).forEach(walk);
+        }
+      };
+      walk(JSON.parse(readFileSync(join(home, "layouts/main-move-tab.json"), "utf8")));
+      return found[0].content;
+    };
+    mkdirSync(join(home, "mods/zz-side"), { recursive: true });
+    writeFileSync(join(home, "mods/zz-side/mod.json"), '{"place":"none"}');
+    write({ layout_blocks: { [target.id]: { mod: "zz-side", props: { part: "x" } }, "zz-no-such-block": { mod: "zz-side" }, ...(barBlock ? { [barBlock.id]: { mod: "zz-side" } } : {}) } });
+
+    const built = apply(home, version);
+    assert.equal(built.code, 0, built.out);
+    assert.ok(built.out.includes(`note: herdr-mods.json: block "${target.id}" uses mod zz-side`), built.out);
+    assert.ok(built.out.includes('block "zz-no-such-block" left as shipped: found 0 times'), built.out);
+    if (barBlock) assert.ok(built.out.includes(`block "${barBlock.id}" left as shipped: it holds the tab bar`), built.out);
+    assert.deepEqual(blockOf(), { mod: "zz-side", props: { part: "x" } });
+    const text = readFileSync(join(home, "layouts/main-move-tab.json"), "utf8");
+    assert.ok(once(text, `"mod": "${tabbar}-move-tab"`), "tab bar still on the clone");
+    assert.equal(apply(home, version, "--check").out, `OK ${src.version}`);
+    assert.match(apply(home, version).out, /unchanged/, "a rebuild keeps the swap");
+    assert.deepEqual(blockOf(), { mod: "zz-side", props: { part: "x" } });
+
+    write({ layout_blocks: { [target.id]: { mod: "zz-missing" } } });
+    const missing = apply(home, version);
+    assert.equal(missing.code, 0, missing.out);
+    assert.ok(missing.out.includes(`block "${target.id}" left as shipped: no mods/zz-missing/mod.json`), missing.out);
+    assert.deepEqual(blockOf(), target.content);
+
+    write("{ not json");
+    const bad = apply(home, version);
+    assert.equal(bad.code, 0, bad.out);
+    assert.match(bad.out, /herdr-mods\.json: not JSON/);
+    assert.deepEqual(blockOf(), target.content);
+  });
+}
+
 const sources = [];
 if (existsSync(join(REAL_HOME, "installed.json"))) sources.push(sourceFromInstalled());
 else skipped.push("installed (no Herdr home)");
@@ -894,6 +954,7 @@ for (const src of sources) {
   }
   await buildCases(src);
   await failCases(src);
+  await blockCases(src);
 }
 
 const v18 = sources.find((s) => s.name === "v0.1.18");

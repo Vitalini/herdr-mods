@@ -68,6 +68,14 @@ Switching the layout closes the kept windows of other mods. After the first buil
 
 **After a Herdr upgrade,** run `node overrides/apply.mjs` again. The copies are frozen at the Herdr version they were built from; the first tab right-click after an upgrade shows a toast that says so. Details: [docs/move-tab.md](docs/move-tab.md#right-click-menu-optional).
 
+**Another mod in a block of the layout.** The build makes `main-move-tab` again from Herdr's `main`, so a hand edit of that layout is lost at the next build. To give a block to another installed mod (for example a sidebar mod that replaces the Spaces list), write `~/.config/herdr-app/herdr-mods.json`:
+
+```json
+{ "layout_blocks": { "spaces": { "mod": "space-groups" } } }
+```
+
+The key is the block's `"id"` in the layout. The value is the block's new `content`: `mod`, and `props` if the mod needs them. Each build applies it. An entry whose mod folder is not installed, or whose block id is not found once, is skipped with a note; the block stays as shipped. To undo, delete the entry or the file and run the build again.
+
 ## Uninstall
 
 1. If you built the overrides: `node overrides/apply.mjs --remove`.
