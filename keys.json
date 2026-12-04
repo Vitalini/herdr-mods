@@ -1,5 +1,6 @@
 {
   "global": {
+    "cmd-shift-t": "reopen-tab.reopen",
     "cmd-shift-m": "mod.open:move-tab"
   }
 }

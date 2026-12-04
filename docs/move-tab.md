@@ -1,4 +1,4 @@
-# herdr-move-tab
+# move-tab
 
 A [Herdr](https://herdr.dev) mod: `Cmd+Shift+M` moves the tab you are looking at to another space. The program in it keeps running: same process, same output, nothing restarts. A Claude Code session in it keeps working.
 
@@ -8,12 +8,14 @@ Herdr has no built-in way to move a tab to another space yet: `tab.move` only re
 
 ## Contents
 
+Paths are relative to the root of the [herdr-mods](../README.md) repo.
+
 | Path | What it is |
 |---|---|
 | `mods/move-tab/` | The mod: `mod.json`, `main.js` (the popup) and `move.js` (the move). |
-| `keys.json` | The one key the mod expects. |
-| `RECIPE.md` | A brief to build the mod from scratch. |
-| `overrides/` | The optional right-click menu: `apply.mjs` (build, check, remove), `patches.mjs` (the anchors), `move-tab-menu.js` (the menu rows). |
+| `keys.json` | The keys of both mods in this repo; this mod uses `cmd-shift-m`. |
+| [`docs/move-tab-recipe.md`](move-tab-recipe.md) | A brief to build the mod from scratch. |
+| `overrides/` | Repo tooling for the optional right-click menu: `apply.mjs` (build, check, remove), `patches.mjs` (the anchors), `move-tab-menu.js` (the menu rows). |
 | `test/live.mjs` | A test that moves tabs in the running app, in spaces it makes and closes itself. |
 | `test/overrides.mjs` | Offline tests of the right-click menu and of `apply.mjs`, in temporary Herdr homes. |
 
@@ -21,15 +23,15 @@ Herdr has no built-in way to move a tab to another space yet: `tab.move` only re
 
 Option A, through your agent:
 
-1. Give your coding agent in Herdr the link `herdr.dev/mods/Vitalini/herdr-move-tab` (or `https://github.com/Vitalini/herdr-move-tab`) and ask it to add the mod. Herdr's `AGENTS.md` tells it how.
+1. Give your coding agent in Herdr the link `https://github.com/Vitalini/herdr-mods` and ask it to add the `move-tab` mod. Herdr's `AGENTS.md` tells it how.
 
 Option B, by hand:
 
 1. Copy the mod folder:
 
    ```sh
-   git clone https://github.com/Vitalini/herdr-move-tab.git /tmp/herdr-move-tab
-   cp -R /tmp/herdr-move-tab/mods/move-tab ~/.config/herdr-app/mods/
+   git clone https://github.com/Vitalini/herdr-mods.git /tmp/herdr-mods
+   cp -R /tmp/herdr-mods/mods/move-tab ~/.config/herdr-app/mods/
    ```
 
 2. Add this line to the `global` section of `~/.config/herdr-app/keys.json`:
@@ -68,7 +70,7 @@ Herdr's tab menu is fixed and mods cannot add rows to it yet ([herdrdev/herdr-ap
 
 Herdr's own files are never written. The repo holds no copy of them, only short anchors and the patch fragments; the copies exist only in your Herdr folder, built from your installed Herdr.
 
-Commands, from a checkout of this repo, with the mod installed and Herdr running (tested with Node.js 26):
+Commands, from the root of a checkout of this repo, with the mod installed and Herdr running (tested with Node.js 26):
 
 ```sh
 node overrides/apply.mjs            # build the copies and show the main-move-tab layout
@@ -86,7 +88,7 @@ node overrides/apply.mjs --remove   # delete the copies and show Herdr's main la
 
 ### After a Herdr upgrade
 
-The copies are frozen at the Herdr version they were built from. They keep working, but they miss changes Herdr made to those three files. The first tab right-click after an upgrade shows a toast: "Built for Herdr X, running Y". Then run, in the repo:
+The copies are frozen at the Herdr version they were built from. They keep working, but they miss changes Herdr made to those three files. The first tab right-click after an upgrade shows a toast: "Built for Herdr X, running Y". Then run, in the root of this repo:
 
 ```sh
 node overrides/apply.mjs
@@ -167,4 +169,4 @@ Tested on Herdr 0.1.18 and 0.1.20 / macOS with the live test. The right-click me
 
 ## License
 
-Apache-2.0. See `LICENSE`. Herdr is also Apache-2.0; the files `apply.mjs` generates are copies of your installed Herdr's files, and each one starts with a comment naming its Herdr version, its source mod and the changes made.
+Apache-2.0. See [`LICENSE`](../LICENSE). Herdr is also Apache-2.0; the files `apply.mjs` generates are copies of your installed Herdr's files, and each one starts with a comment naming its Herdr version, its source mod and the changes made.

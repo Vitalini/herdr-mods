@@ -1,9 +1,9 @@
-# herdr-reopen-tab
+# reopen-tab
 
 A [Herdr](https://herdr.dev) mod: `Cmd+Shift+T` reopens the tab you closed last, in the same space, with the same name and folder.
 If that tab ran Claude Code, the new tab gets `claude --resume <session-id>` typed in, so the same session continues.
 
-![Reopen closed tab](preview.png)
+![Reopen closed tab](reopen-tab-preview.png)
 
 Each further press reopens the tab closed before that one. The mod keeps the last 20 closed tabs.
 
@@ -11,18 +11,20 @@ Herdr has no built-in "reopen closed tab" yet. The request is open: [herdrdev/he
 
 ## Contents
 
+Paths are relative to the root of the [herdr-mods](../README.md) repo.
+
 | Path | What it is |
 |---|---|
 | `mods/reopen-tab/` | The mod: `mod.json` and `main.js`. |
-| `keys.json` | The one key the mod expects. |
-| `RECIPE.md` | A brief to build the mod from scratch. |
-| `extras/claude-code/hc-resume-report.sh` | The Claude Code hook that makes the resume command available. |
+| `keys.json` | The keys of both mods in this repo; this mod uses `cmd-shift-t`. |
+| [`docs/reopen-tab-recipe.md`](reopen-tab-recipe.md) | A brief to build the mod from scratch. |
+| [`extras/claude-code/hc-resume-report.sh`](../extras/claude-code/hc-resume-report.sh) | The Claude Code hook that makes the resume command available. |
 
 ## Install
 
 Option A, through your agent:
 
-1. Give your coding agent in Herdr the link `herdr.dev/mods/Vitalini/herdr-reopen-tab` (or `https://github.com/Vitalini/herdr-reopen-tab`) and ask it to add the mod. Herdr's `AGENTS.md` tells it how.
+1. Give your coding agent in Herdr the link `https://github.com/Vitalini/herdr-mods` and ask it to add the `reopen-tab` mod. Herdr's `AGENTS.md` tells it how.
 2. Continue with "Start the tracker" below.
 
 Option B, by hand:
@@ -30,8 +32,8 @@ Option B, by hand:
 1. Copy the mod folder:
 
    ```sh
-   git clone https://github.com/Vitalini/herdr-reopen-tab.git /tmp/herdr-reopen-tab
-   cp -R /tmp/herdr-reopen-tab/mods/reopen-tab ~/.config/herdr-app/mods/
+   git clone https://github.com/Vitalini/herdr-mods.git /tmp/herdr-mods
+   cp -R /tmp/herdr-mods/mods/reopen-tab ~/.config/herdr-app/mods/
    ```
 
 2. Add this line to the `global` section of `~/.config/herdr-app/keys.json`:
@@ -61,13 +63,13 @@ The window is kept: Herdr opens it again on each later start, by itself. Until t
 
 ## Claude Code resume setup
 
-The resume command comes from Herdr Core. Each terminal can report how to resume the program in it (OSC 7577). The hook in `extras/claude-code/` makes Claude Code send that report when a session starts. The mod reads it from `~/.local/state/herdr-core/default/terminals.json`. Without the hook, tabs still come back, as plain shells.
+The resume command comes from Herdr Core. Each terminal can report how to resume the program in it (OSC 7577). The hook in [`extras/claude-code/`](../extras/claude-code/) makes Claude Code send that report when a session starts. The mod reads it from `~/.local/state/herdr-core/default/terminals.json`. Without the hook, tabs still come back, as plain shells.
 
 1. Copy the hook:
 
    ```sh
    mkdir -p ~/.claude/hooks
-   cp /tmp/herdr-reopen-tab/extras/claude-code/hc-resume-report.sh ~/.claude/hooks/
+   cp /tmp/herdr-mods/extras/claude-code/hc-resume-report.sh ~/.claude/hooks/
    chmod +x ~/.claude/hooks/hc-resume-report.sh
    ```
 
@@ -150,4 +152,4 @@ Tested on Herdr 0.1.18 / macOS. Not yet verified: persistence across an app rest
 
 ## License
 
-Apache-2.0. See `LICENSE`.
+Apache-2.0. See [`LICENSE`](../LICENSE).

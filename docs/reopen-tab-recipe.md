@@ -2,7 +2,7 @@
 
 `Cmd+Shift+T` brings back the tab the person closed last: in the same space, with the same tab name and the same folder. If that tab ran Claude Code, the new shell gets `claude --resume <session-id>` typed into it, so the same session continues. Each further press brings back the tab closed before that one.
 
-![Reopen closed tab](preview.png)
+![Reopen closed tab](reopen-tab-preview.png)
 
 ## What you see
 
@@ -35,7 +35,7 @@
 - **herdr**: `props`, `checking`, `openOverlay`, `closeOverlay`, `nextCommand`, `exec`, `hc`, `home`, `spaces`, `panes`, `machines`, `readTextFile`, `shared` / `setShared` (key `reopen-tab.stack`), `notify`. `cx.timer.every` for the 1 s diff and the 3 s read.
 - **Programs**: `herdr-app do tab.new` / `space.new` (prints `{space, tab, terminal}`), `hc read`, `hc send`, `/bin/sh` (one call that lists missing folders), `/bin/test -d`, `/bin/sleep`.
 - **Resume source**: `~/.local/state/herdr-core/default/terminals.json`, `.terminals[].resume.words.<pid>.record` = `{argv, reported_cwd, gone_since}`, keyed to the pane by `.address`.
-- **Claude Code side**: a SessionStart hook writes the record. It finds the `claude` process, builds argv `[<path to claude>, (--dangerously-skip-permissions,) --resume, <session_id>]` and the folder, and prints OSC 7577 to the terminal's tty, signed with `sha256(body:$OSC7577_TOKEN)`. Herdr Core sets `OSC7577_TOKEN` in the terminals it runs. See `extras/claude-code/hc-resume-report.sh`.
+- **Claude Code side**: a SessionStart hook writes the record. It finds the `claude` process, builds argv `[<path to claude>, (--dangerously-skip-permissions,) --resume, <session_id>]` and the folder, and prints OSC 7577 to the terminal's tty, signed with `sha256(body:$OSC7577_TOKEN)`. Herdr Core sets `OSC7577_TOKEN` in the terminals it runs. See [`extras/claude-code/hc-resume-report.sh`](../extras/claude-code/hc-resume-report.sh).
 
 ## Watch out
 

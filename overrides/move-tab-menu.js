@@ -26,7 +26,7 @@ function warnStale() {
   setShared(WARNED, running);
   notify({
     title: "Move tab menu is out of date",
-    body: `Built for Herdr ${STAMP.version}, running ${running}. Run \`node overrides/apply.mjs\` in the herdr-move-tab repo.`,
+    body: `Built for Herdr ${STAMP.version}, running ${running}. Run \`node overrides/apply.mjs\` in the herdr-mods repo.`,
     level: "warning",
   });
 }

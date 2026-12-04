@@ -1,0 +1,83 @@
+# herdr-mods
+
+Mods for [Herdr](https://herdr.dev), the terminal app. Each mod is one folder under `mods/`: install only the ones you want.
+
+| Mod | What it does | Default key | Docs |
+|---|---|---|---|
+| `move-tab` | Moves the current tab to another space. The program in it keeps running. Optional right-click menu row "Move to space ▸". | `Cmd+Shift+M` | [docs/move-tab.md](docs/move-tab.md) |
+| `reopen-tab` | Reopens the tab you closed last, in the same space and folder. A Claude Code session in it continues with `claude --resume`. | `Cmd+Shift+T` | [docs/reopen-tab.md](docs/reopen-tab.md) |
+
+## Contents
+
+| Path | What it is |
+|---|---|
+| `mods/move-tab/`, `mods/reopen-tab/` | The mods. Each folder is what you copy into `~/.config/herdr-app/mods/`. |
+| `keys.json` | The key bindings of both mods, as an example. |
+| `overrides/` | Repo tooling: a script that builds patched copies of Herdr's shipped mods. Today it adds the right-click row of `move-tab`. |
+| `extras/claude-code/` | The Claude Code hook that `reopen-tab` uses for `claude --resume`. |
+| `test/` | Tests for `move-tab` and `overrides/`. |
+| `docs/` | One guide and one build recipe per mod. |
+
+## Requirements
+
+- Herdr 0.1.20 (tested). `move-tab` was also tested on 0.1.18.
+- macOS (tested). Linux is expected to work and is not tested.
+- Node.js 22.15 or newer, only for `overrides/` and the tests.
+
+## Install one mod
+
+1. Copy the mod folder. Replace `move-tab` with the mod you want:
+
+   ```sh
+   git clone https://github.com/Vitalini/herdr-mods.git /tmp/herdr-mods
+   cp -R /tmp/herdr-mods/mods/move-tab ~/.config/herdr-app/mods/
+   ```
+
+2. Add the mod's key to the `global` section of `~/.config/herdr-app/keys.json`. The lines are in [`keys.json`](keys.json):
+
+   ```json
+   "cmd-shift-t": "reopen-tab.reopen",
+   "cmd-shift-m": "mod.open:move-tab",
+   ```
+
+   If a key is already bound, pick another one.
+
+3. Check the mod:
+
+   ```sh
+   herdr-app check ~/.config/herdr-app/mods/move-tab
+   ```
+
+4. Do the mod's own steps in its guide. `reopen-tab` needs its tracker started once, and the Claude Code hook for resume.
+
+The paths above use the default app folder `~/.config/herdr-app`. If you set `HERDR_APP_HOME`, use that folder instead. Or give your coding agent in Herdr the link `https://github.com/Vitalini/herdr-mods` and ask it to add a mod by name.
+
+## Overrides: the right-click menu
+
+Herdr's tab menu is fixed, so `overrides/apply.mjs` copies Herdr's own installed `menu` mod, the tab bar and the `main` layout under new names, patches the copies, and switches to them. Herdr's files are never written. It needs the `move-tab` mod installed and Herdr running. Run it from the root of a checkout of this repo:
+
+```sh
+node overrides/apply.mjs            # build the copies and show the main-move-tab layout
+node overrides/apply.mjs --check    # OK <version>, STALE ... (exit 1), or NONE
+node overrides/apply.mjs --remove   # delete the copies and show Herdr's main layout again
+```
+
+**After a Herdr upgrade,** run `node overrides/apply.mjs` again. The copies are frozen at the Herdr version they were built from; the first tab right-click after an upgrade shows a toast that says so. Details: [docs/move-tab.md](docs/move-tab.md#right-click-menu-optional).
+
+## Uninstall
+
+1. If you built the overrides: `node overrides/apply.mjs --remove`.
+2. Delete the mod folder, for example `~/.config/herdr-app/mods/move-tab/`.
+3. Remove the mod's line from `~/.config/herdr-app/keys.json`.
+4. For `reopen-tab`, also remove the Claude Code hook: see [docs/reopen-tab.md](docs/reopen-tab.md#uninstall).
+
+## Tests
+
+```sh
+node test/overrides.mjs   # offline; HERDR_SRC=<clone of herdrdev/herdr-app> adds its source tags
+node test/live.mjs        # moves tabs in the running app, only in its own zz-move-test-* spaces
+```
+
+## License
+
+Apache-2.0. See [`LICENSE`](LICENSE).
