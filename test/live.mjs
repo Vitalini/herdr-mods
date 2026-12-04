@@ -12,7 +12,11 @@
 // open the move-tab popup with { tab, to } instead, as the menu did up to 558742c: on that
 // code the move stops after the park and the terminal is left without a pane.
 //
-// The reopen-tab case checks that a moved tab stays off its stack and a closed one lands once; test/stack-probe restores that stack.
+// The reopen-tab case checks that a moved tab stays off its stack and a closed one lands once.
+// The run's closes push the owner's entries off that 20-entry stack, so a copy of the stack is
+// saved first (mods/zz-move-test-stack/before.json in the app folder) and test/stack-probe puts
+// it back at the end, also after Ctrl-C. A run that could not put it back keeps that folder,
+// and the next run refuses to start until it is used and removed.
 
 import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
@@ -22,7 +26,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspect, runnerArgs } from "../mods/move-tab/move.js";
 
-const sh = promisify(execFile);
+const run = promisify(execFile);
 const PREFIX = "zz-move-test";
 const DIR = join(tmpdir(), "zz-move-test");
 const RECORDS = `${DIR}/records`;
@@ -30,19 +34,67 @@ const COUNTER = ["/bin/sh", "-c", "i=0; while :; do i=$((i+1)); echo zz-tick $i;
 const APP_HOME = process.env.HERDR_APP_HOME ?? join(homedir(), ".config/herdr-app");
 const PROBE = join(APP_HOME, "mods", `${PREFIX}-menu`);
 const STACK_PROBE = join(APP_HOME, "mods", `${PREFIX}-stack`);
+const BACKUP = join(STACK_PROBE, "before.json");
+const DONE = join(STACK_PROBE, "done.json");
 const SINCE = Date.now();
 // The app's runners keep their records here (Herdr passes its TMPDIR, the same as a terminal's).
 const APP_RECORDS = join(tmpdir(), `herdr-move-tab-${process.getuid()}`);
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Ctrl-C (or SIGTERM, SIGHUP) stops the cases at their next step; the cleanup still runs. Another one 2 s later exits at once
+// (a wrapper such as `timeout` can deliver the first one twice).
+let stopped = null;
+let stoppedAt = 0;
+let cleaning = false;
+let wake = () => {};
+const halt = () => {
+  if (stopped && !cleaning) throw new Error(`stopped by ${stopped}`);
+};
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(sig, () => {
+    if (stopped) {
+      if (Date.now() - stoppedAt < 2000) return;
+      console.log(`${sig} again: exiting now. If the stack was not put back, see ${BACKUP}`);
+      process.exit(130);
+    }
+    stopped = sig;
+    stoppedAt = Date.now();
+    console.log(`${sig}: stopping, then cleaning up`);
+    wake();
+  });
+}
+const sleep = async (ms) => {
+  halt();
+  await new Promise((r) => {
+    const t = setTimeout(r, ms);
+    wake = () => { clearTimeout(t); r(); };
+  });
+  halt();
+};
+const sh = async (cmd, args) => {
+  halt();
+  return run(cmd, args);
+};
 const json = async (cmd, args) => JSON.parse((await sh(cmd, args)).stdout || "{}");
 const ls = () => json("herdr-app", ["ls"]);
 const status = () => json("herdr-app", ["status"]);
 const hcGet = (t) => json("hc", ["get", t, "--json"]);
-// The reopen-tab stack as Herdr last saved it, and the entries of this run's closed tabs in it.
-const stackNow = () => (existsSync(join(APP_HOME, "shared.json")) && JSON.parse(readFileSync(join(APP_HOME, "shared.json"), "utf8"))["reopen-tab.stack"]) || [];
-const ownEntries = () => stackNow().filter((e) => e.closed_at >= SINCE && String(e.space_name).startsWith(PREFIX));
+const readJsonOrNull = (path) => {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return null;
+  }
+};
+// The reopen-tab stack as Herdr last saved it (null while the file is unreadable), and this run's entries in it.
+const stackNow = () => {
+  if (!existsSync(join(APP_HOME, "shared.json"))) return [];
+  const all = readJsonOrNull(join(APP_HOME, "shared.json"));
+  return all && (Array.isArray(all["reopen-tab.stack"]) ? all["reopen-tab.stack"] : []);
+};
+const fromRun = (e) => String(e?.space_name).startsWith(PREFIX);
+const ownEntries = () => (stackNow() ?? []).filter((e) => e.closed_at >= SINCE && fromRun(e));
+const entryKey = (e) => `${e.closed_at}|${e.space_name}|${e.tab_name}`;
 
 // Only what this run made may be touched.
 const mine = { spaces: new Set(), terminals: new Set() };
@@ -238,27 +290,67 @@ async function reopenCase(B, C) {
   check("reopen-tab: a moved tab is not recorded as closed, a closed tab once", r.code === 0 && added.join() === `${PREFIX}-closed`, `recorded [${added}] ${ms} ms after the close`);
 }
 
+// Puts the stack copy back with the probe and reads it back from disk; returns what is wrong, or null.
+async function restoreStack(startStack) {
+  rmSync(DONE, { force: true });
+  await sh("herdr-app", ["do", "mod.open", JSON.stringify({ name: `${PREFIX}-stack` })]);
+  for (let i = 0; i < 100 && !existsSync(DONE); i++) await sleep(100);
+  if (!readJsonOrNull(DONE)) return "the stack probe did not run";
+  let saved = null;
+  let lost = startStack;
+  for (let i = 0; i < 100; i++) {
+    saved = stackNow();
+    const keys = new Set((saved ?? []).map(entryKey));
+    lost = startStack.filter((e) => !keys.has(entryKey(e)));
+    if (saved && !lost.length && !saved.some(fromRun)) return null;
+    await sleep(100);
+  }
+  return saved ? `${lost.length} of ${startStack.length} entries from before the run missing, ${saved.filter(fromRun).length} of the run's left` : "shared.json unreadable";
+}
+
+// Each cleanup step runs even when an earlier one failed.
+async function step(name, fn) {
+  try {
+    return await fn();
+  } catch (e) {
+    check(name, false, e.message);
+    return undefined;
+  }
+}
+
 async function main() {
+  if (existsSync(STACK_PROBE)) {
+    throw new Error(`ABORT: a previous run left ${STACK_PROBE}: its before.json is the reopen-tab stack from before that run. `
+      + `Close any ${PREFIX} spaces, run herdr-app do mod.open '{"name":"${PREFIX}-stack"}' to put it back, check the stack, then delete that folder`);
+  }
   const start = await status();
-  const startStack = stackNow();
+  let startStack = stackNow();
+  for (let i = 0; i < 20 && !startStack; i++) {
+    await sleep(100);
+    startStack = stackNow();
+  }
+  if (!startStack) throw new Error(`ABORT: cannot read ${join(APP_HOME, "shared.json")}`);
   const startLs = await ls();
   if (JSON.stringify(startLs.spaces).includes(PREFIX)) throw new Error(`ABORT: something named ${PREFIX} exists already`);
   const foreign = existsSync(APP_RECORDS) ? readdirSync(APP_RECORDS).filter((f) => f.endsWith(".lock")) : [];
   if (foreign.length) throw new Error(`ABORT: ${APP_RECORDS} holds records of moves this test did not start: ${foreign.join(", ")}`);
-  mkdirSync(RECORDS, { recursive: true });
-  // The probe mod is installed first: a mod folder written while its code runs is reloaded,
-  // which strands its pending host calls. 15 s lets Herdr's file events settle.
-  mkdirSync(PROBE, { recursive: true });
-  cpSync(join(REPO, "test/menu-probe/mod.json"), join(PROBE, "mod.json"));
-  const probe = readFileSync(join(REPO, "test/menu-probe/main.js"), "utf8");
-  writeFileSync(join(PROBE, "main.js"), process.env.LIVE_OLD_PATH ? probe.replace("const OLD = false;", "const OLD = true;") : probe);
-  cpSync(join(REPO, "overrides/move-tab-menu.js"), join(PROBE, "move-tab-menu.js"));
-  cpSync(join(REPO, "mods/move-tab/move.js"), join(PROBE, "move.js"));
+  // The stack copy goes to disk before the first change and stays there until the stack is read back.
   mkdirSync(STACK_PROBE, { recursive: true });
+  writeFileSync(BACKUP, JSON.stringify(startStack, null, 2) + "\n");
   cpSync(join(REPO, "test/stack-probe/mod.json"), join(STACK_PROBE, "mod.json"));
   writeFileSync(join(STACK_PROBE, "main.js"), readFileSync(join(REPO, "test/stack-probe/main.js"), "utf8")
-    .replace("const BEFORE = null;", `const BEFORE = ${JSON.stringify(startStack)};`).replace("const SINCE = Infinity;", `const SINCE = ${SINCE};`));
+    .replace("const BEFORE = null;", `const BEFORE = ${JSON.stringify(startStack)};`));
+  console.log(`reopen-tab stack copy: ${BACKUP}`);
   try {
+    mkdirSync(RECORDS, { recursive: true });
+    // The probe mod is installed first: a mod folder written while its code runs is reloaded,
+    // which strands its pending host calls. 15 s lets Herdr's file events settle.
+    mkdirSync(PROBE, { recursive: true });
+    cpSync(join(REPO, "test/menu-probe/mod.json"), join(PROBE, "mod.json"));
+    const probe = readFileSync(join(REPO, "test/menu-probe/main.js"), "utf8");
+    writeFileSync(join(PROBE, "main.js"), process.env.LIVE_OLD_PATH ? probe.replace("const OLD = false;", "const OLD = true;") : probe);
+    cpSync(join(REPO, "overrides/move-tab-menu.js"), join(PROBE, "move-tab-menu.js"));
+    cpSync(join(REPO, "mods/move-tab/move.js"), join(PROBE, "move.js"));
     const A = await newSpace("A", `${PREFIX}-1`);
     const t2 = await newTab(A.space); // unnamed
     const t3 = await newTab(A.space, `${PREFIX}-3`);
@@ -319,42 +411,51 @@ async function main() {
   } catch (e) {
     check("run", false, e.message);
   } finally {
+    cleaning = true;
     // Close what this run made, put the owner's view back, compare.
-    for (const id of mine.spaces) {
-      if (await spaceOf(id)) await guarded("space.close", { id, confirmed: true }).catch((e) => check(`close ${id}`, false, e.message));
-    }
+    await step("close the test spaces", async () => {
+      for (const id of mine.spaces) {
+        if (await spaceOf(id)) await guarded("space.close", { id, confirmed: true }).catch((e) => check(`close ${id}`, false, e.message));
+      }
+    });
     await sleep(1000);
-    for (const t of mine.terminals) {
-      if ((await hcGet(t).catch(() => ({}))).state === "live") await sh("hc", ["kill", t]).catch(() => {});
-    }
+    await step("end the test terminals", async () => {
+      for (const t of mine.terminals) {
+        if ((await hcGet(t).catch(() => ({}))).state === "live") await sh("hc", ["kill", t]).catch(() => {});
+      }
+    });
     const restore = [["space.select", { id: start.space }], ["tab.select", { id: start.tab }], ["pane.focus", { pane: start.focused_pane }]];
     for (const [name, args] of restore) if (args.id ?? args.pane) await sh("herdr-app", ["do", name, JSON.stringify(args)]).catch(() => {});
     // The closes above reach the reopen-tab stack within the tracker's wait; then put it back.
     await sleep(3000);
-    await sh("herdr-app", ["do", "mod.open", JSON.stringify({ name: `${PREFIX}-stack` })]).catch(() => {});
-    for (let i = 0; i < 50 && ownEntries().length; i++) await sleep(100);
-    const kept = stackNow().filter((e) => !(e.closed_at >= SINCE));
-    check("reopen-tab stack as before the run", JSON.stringify(kept) === JSON.stringify(startStack) && !ownEntries().length, `${kept.length} entries from before the run, ${startStack.length} before, ${ownEntries().length} of the run's`);
+    const wrong = await step("put the reopen-tab stack back", () => restoreStack(startStack));
+    check("reopen-tab stack as before the run", wrong === null, wrong || "");
+    if (wrong === null) rmSync(STACK_PROBE, { recursive: true, force: true });
+    else console.log(`The stack copy stays in ${BACKUP}. Run herdr-app do mod.open '{"name":"${PREFIX}-stack"}' to put it back, check the stack, then delete ${STACK_PROBE}`);
     rmSync(PROBE, { recursive: true, force: true });
-    rmSync(STACK_PROBE, { recursive: true, force: true });
     rmSync(DIR, { recursive: true, force: true });
     for (const t of mine.terminals) rmSync(`${APP_RECORDS}/${t}.lock`, { recursive: true, force: true });
     await sleep(500);
-    const endLs = await ls();
-    const end = await status();
-    const [c0, c1] = [counts(startLs), counts(endLs)];
-    console.log(`counts before ${JSON.stringify(c0)} after ${JSON.stringify(c1)}`);
-    check("counts equal", JSON.stringify(c0) === JSON.stringify(c1));
-    check("selection restored", end.space === start.space && end.tab === start.tab && end.focused_pane === start.focused_pane);
-    check("nothing named zz-move-test left, no move view open", !JSON.stringify(endLs.spaces).includes(PREFIX) && !(end.overlays ?? []).some((o) => o.includes(PREFIX) || o.includes("move-tab")), JSON.stringify(end.overlays));
-    const endShot = join(tmpdir(), `${PREFIX}-end.png`);
-    await sh("herdr-app", ["shot", endShot]).catch(() => {});
-    console.log(`screenshot at the end: ${endShot}`);
-    const states = await Promise.all([...mine.terminals].map(async (t) => (await hcGet(t).catch(() => ({ state: "gone" }))).state));
-    check("test terminals ended", states.every((s) => s !== "live"), states.join(","));
+    await step("compare the end with the start", async () => {
+      const endLs = await ls();
+      const end = await status();
+      const [c0, c1] = [counts(startLs), counts(endLs)];
+      console.log(`counts before ${JSON.stringify(c0)} after ${JSON.stringify(c1)}`);
+      check("counts equal", JSON.stringify(c0) === JSON.stringify(c1));
+      check("selection restored", end.space === start.space && end.tab === start.tab && end.focused_pane === start.focused_pane);
+      check("nothing named zz-move-test left, no move view open", !JSON.stringify(endLs.spaces).includes(PREFIX) && !(end.overlays ?? []).some((o) => o.includes(PREFIX) || o.includes("move-tab")), JSON.stringify(end.overlays));
+      const endShot = join(tmpdir(), `${PREFIX}-end.png`);
+      await sh("herdr-app", ["shot", endShot]).catch(() => {});
+      console.log(`screenshot at the end: ${endShot}`);
+      const states = await Promise.all([...mine.terminals].map(async (t) => (await hcGet(t).catch(() => ({ state: "gone" }))).state));
+      check("test terminals ended", states.every((s) => s !== "live"), states.join(","));
+    });
     console.log(results.every(Boolean) ? "PASS" : `FAIL ${results.filter((x) => !x).length} of ${results.length}`);
     process.exitCode = results.every(Boolean) ? 0 : 1;
   }
 }
 
-main();
+main().catch((e) => {
+  console.log(`FAIL ${e.message}`);
+  process.exitCode = 1;
+});
