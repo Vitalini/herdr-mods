@@ -12,11 +12,9 @@
 // open the move-tab popup with { tab, to } instead, as the menu did up to 558742c: on that
 // code the move stops after the park and the terminal is left without a pane.
 //
-// The reopen-tab case checks that a moved tab stays off its stack and a closed one lands once.
-// The run's closes push the owner's entries off that 20-entry stack, so a copy of the stack is
-// saved first (mods/zz-move-test-stack/before.json in the app folder) and test/stack-probe puts
-// it back at the end, also after Ctrl-C. A run that could not put it back keeps that folder,
-// and the next run refuses to start until it is used and removed.
+// The reopen-tab case checks that a moved tab stays off its stack and a closed one lands once; since the run's closes push older
+// entries off that 20-entry stack, a copy goes to mods/zz-move-test-stack/before.json in the app folder first, test/stack-probe
+// puts it back at the end (also after Ctrl-C), and a run that could not keeps that folder, which stops the next run until it is used.
 
 import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
@@ -41,8 +39,7 @@ const SINCE = Date.now();
 const APP_RECORDS = join(tmpdir(), `herdr-move-tab-${process.getuid()}`);
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 
-// Ctrl-C (or SIGTERM, SIGHUP) stops the cases at their next step; the cleanup still runs. Another one 2 s later exits at once
-// (a wrapper such as `timeout` can deliver the first one twice).
+// Ctrl-C (or SIGTERM, SIGHUP) stops the cases at their next step and the cleanup still runs; another one 2 s later exits at once, since a wrapper such as `timeout` can deliver the first one twice.
 let stopped = null;
 let stoppedAt = 0;
 let cleaning = false;

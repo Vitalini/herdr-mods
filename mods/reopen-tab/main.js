@@ -188,7 +188,7 @@ export default class ReopenTab extends View {
     await hc(["send", made.terminal, e.resume_argv.map(quote).join(" ")]);
   }
 
-  // Tabs gone since the last look: { closed, moved } entries. A gone tab whose terminal still runs may be moving (park, then keep), so it waits for that terminal to show up in a tab.
+  // Entries of tabs gone since the last look ({ closed, moved }); a gone tab whose terminal still runs may be moving (park, then keep), so it waits for that terminal to show up in a tab.
   decide() {
     const snap = snapshot();
     if (!snap) return { closed: [], moved: [] };
