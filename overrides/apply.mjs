@@ -181,7 +181,7 @@ function swapBlocks(home, layout, keep) {
   const bad = (why) => stop(`${USER_FILE}: ${why}. Fix it or delete it, then run this again`);
   let user;
   try {
-    user = JSON.parse(readFileSync(path, "utf8").replace(/^﻿/, ""));
+    user = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
   } catch (err) {
     bad(`not JSON (${err.message})`);
   }
@@ -190,15 +190,14 @@ function swapBlocks(home, layout, keep) {
   if (unknown.length) bad(`unknown key ${JSON.stringify(unknown[0])}, the only key is "layout_blocks"`);
   const blocks = user.layout_blocks ?? {};
   if (!isObject(blocks)) bad(`"layout_blocks" must be an object`);
-  const nodes = [];
-  const find = (n) => {
-    if (Array.isArray(n)) n.forEach(find);
+  const blocksIn = (n, out = []) => {
+    if (Array.isArray(n)) n.forEach((x) => blocksIn(x, out));
     else if (n && typeof n === "object") {
-      if (n.type === "block" && typeof n.id === "string") nodes.push(n);
-      Object.values(n).forEach(find);
+      if (n.type === "block" && typeof n.id === "string") out.push(n);
+      Object.values(n).forEach((x) => blocksIn(x, out));
     }
+    return out;
   };
-  find(layout);
   for (const [id, spec] of Object.entries(blocks)) {
     const no = (why) => bad(`block ${JSON.stringify(id)}: ${why}`);
     if (!isObject(spec)) no(`want {"mod": "<mod folder name>"}`);
@@ -208,7 +207,8 @@ function swapBlocks(home, layout, keep) {
     if (typeof mod !== "string" || !/^[A-Za-z0-9_][\w.-]*$/.test(mod)) no(`"mod" must be a mod folder name, got ${JSON.stringify(mod)}`);
     if (props !== undefined && !isObject(props)) no(`"props" must be an object`);
     if (!existsSync(join(home, "mods", mod, "mod.json"))) no(`no mods/${mod}/mod.json`);
-    const found = nodes.filter((n) => n.id === id);
+    // Looked up again each time: a block inside one swapped earlier is gone.
+    const found = blocksIn(layout).filter((n) => n.id === id);
     if (found.length !== 1) no(`found ${found.length} times in layouts/${LAYOUT}.json, want 1`);
     if (typeof found[0].content?.mod !== "string") no("it holds Herdr's own content, not a mod");
     if (modHolders(found[0]).includes(keep)) no("it holds the tab bar this build patches");
