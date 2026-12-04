@@ -4,9 +4,9 @@
 
 export const app = {};
 
-export function reset({ spaces, panes, focused = null, props = null, version = "0.1.18" }) {
+export function reset({ spaces, panes, focused = null, props = null, version = "0.1.18", zoom = 1 }) {
   Object.assign(app, {
-    spaces, panes, focused, props, version,
+    spaces, panes, focused, props, version, zoom,
     terminals: panes.map((p) => ({ address: p.terminal, state: "live" })),
     runs: [], failures: "", toasts: [], closed: [], overlays: [], shared: new Map(),
   });
@@ -26,6 +26,7 @@ export const updates = () => ({ app: { version: app.version } });
 export const shared = (key) => app.shared.get(key) ?? null;
 export const setShared = (key, value) => { app.shared.set(key, value); return null; };
 export const theme = () => new Proxy({}, { get: (_t, k) => String(k) });
+export const settings = () => ({ zoom: app.zoom });
 // A runner run: [mode, ...its arguments after the script].
 export function exec(cmd, args, opts) {
   if (cmd !== "/bin/sh" || args[0] !== "-c" || args[2] !== "move-tab") throw new Error(`unexpected exec ${cmd} ${args}`);

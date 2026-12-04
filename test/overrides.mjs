@@ -17,6 +17,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { menuEntries, RUNNER } from "../mods/move-tab/move.js";
 import { fnv, layoutFingerprints } from "../overrides/apply.mjs";
+import { MENU_HUNKS, TABBAR_ANCHOR } from "../overrides/patches.mjs";
 import * as fake from "./fake-app.mjs";
 
 const FAKE = new URL("./fake-app.mjs", import.meta.url).href;
@@ -368,22 +369,12 @@ await test("tab menu gets one move row whatever the number of spaces", () => {
   assert.deepEqual(menu.moveItems({ id: "t2", space: "s1" }), [["Move to space ▸", "move-tab", { tab: "t2", list: true }]]);
 });
 
-await test("the move row opens the space list next to it; a space row starts the move with no popup", () => {
+await test("the space list has a row per other space and no Back; a space row starts the move with no popup", () => {
   fake.reset({ ...world(), focused: { space: "s1", tab: "t1" } });
-  menu.openMove(menu.moveItems({ id: "t2", space: "s1" })[0][2]);
-  const list = fake.app.overlays[0];
-  assert.equal(list.mod, "menu-move-tab");
-  assert.equal(list.at, undefined, "at the pointer");
-  assert.deepEqual(list.props, { tab: "move-tab", target: { id: "t2" } });
-  const rows = menu.spaceItems(list.props.target);
-  assert.deepEqual(rows, [
-    ["Back", "move-tab", { tab: "t2", back: true }],
-    ["Beta", "move-tab", { tab: "t2", to: "s2" }],
-    ["Gamma", "move-tab", { tab: "t2", to: "s3" }],
-  ]);
-  assert.equal(list.height, rows.length * 31 + 10);
-  menu.openMove(rows[2][2]);
-  assert.equal(fake.app.overlays.length, 1, "no popup");
+  const rows = menu.spaceRows("t2");
+  assert.deepEqual(rows.map((r) => [r.label, r.args]), [["Beta", { tab: "t2", to: "s2" }], ["Gamma", { tab: "t2", to: "s3" }]]);
+  menu.openMove(rows[1].args);
+  assert.equal(fake.app.overlays.length, 0, "no popup");
   assert.deepEqual(fake.moves(), [["term2", "s1", "s3", '"two"', ""]]);
   assert.equal(fake.app.toasts.length, 0, "an unbuilt adapter never warns");
 });
@@ -398,63 +389,135 @@ await test("a space row for a split tab says why with a toast; for a last tab it
   assert.deepEqual(fake.moves(), []);
 });
 
-await test("More… opens the popup's picker for the tab", () => {
-  fake.reset({ ...world(), focused: { space: "s1", tab: "t1" } });
-  menu.openMove({ tab: "t2" });
+await test("past 8 spaces the list ends with More…, which opens the popup's picker for the tab", () => {
+  const many = world();
+  for (let i = 0; i < 10; i++) many.spaces.push({ id: `x${i}`, name: `X${i}`, machine: null, tabs: [] });
+  fake.reset({ ...many, focused: { space: "s1", tab: "t1" } });
+  const rows = menu.spaceRows("t2");
+  assert.equal(rows.length, 8);
+  assert.equal(rows[7].label, "More…");
+  menu.openMove(rows[7].args);
   assert.equal(fake.app.overlays[0].mod, "move-tab");
   assert.deepEqual(fake.app.overlays[0].props, { tab: "t2" });
 });
 
-await test("Back reopens the tab menu for the same tab; it is not one of the 8 capped rows", () => {
-  const many = world();
-  for (let i = 0; i < 10; i++) many.spaces.push({ id: `x${i}`, name: `X${i}`, machine: null, tabs: [] });
-  fake.reset({ ...many, focused: { space: "s1", tab: "t1" } });
-  const rows = menu.spaceItems({ id: "t2" });
-  assert.equal(rows.length, 9);
-  assert.equal(rows[0][0], "Back");
-  assert.equal(rows[8][0], "More…");
-  menu.openMove(rows[0][2]);
-  const back = fake.app.overlays[0];
-  assert.equal(back.mod, "menu-move-tab");
-  assert.equal(back.at, undefined, "at the pointer");
-  assert.deepEqual(back.props, { tab: "tab", target: { id: "t2", space: "s1" } });
-});
-
-await test("icons: folder for the move row and spaces, chevron for Back, search for More…, never the terminal", () => {
+await test("icons: folder for the move row and spaces, search for More…, never the terminal", () => {
   const icon = (args) => menu.moveIcon(args).match(/workspace-chrome\/(.+)\.svg$/)[1];
   assert.equal(icon({ tab: "t2", list: true }), "folder");
   assert.equal(icon({ tab: "t2", to: "s2" }), "folder");
-  assert.equal(icon({ tab: "t2", back: true }), "chevron-left");
   assert.equal(icon({ tab: "t2" }), "search");
 });
 
-await test("resting on the move row opens the list after 300 ms; leaving first cancels; other rows never", () => {
+// The tab menu as the generated menu has it, and a menu view with fake timers.
+const TAB_MENU = [["Rename", "tab.rename", { id: "t2" }], ["New tab", "tab.new", { space: "s1" }], ["Move to space ▸", "move-tab", { tab: "t2", list: true }], ["Close", "tab.close", { id: "t2" }]];
+const MOVE = 2;
+const words = (node) => fake.textOf(node).split(/\s+/).filter(Boolean).join(" ");
+function menuView({ pointer = { x: 100, y: 40 }, viewport = { width: 1400, height: 900 }, props: p = { overlay: "o1" } } = {}) {
+  fake.reset({ ...world(), focused: { space: "s1", tab: "t1" }, props: p });
   const timers = [];
-  const cx = { timer: { after: (ms, fn) => { const t = { ms, fn, cancelled: false, cancel() { t.cancelled = true; } }; timers.push(t); return t; } } };
-  const view = {};
-  let opened = 0;
-  const open = () => opened++;
-  const moveRow = ["Move to space ▸", "move-tab", { tab: "t2", list: true }];
-  menu.hoverMove(view, moveRow, true, cx, open);
-  assert.equal(timers[0].ms, 300);
-  menu.hoverMove(view, moveRow, false, cx, open);
-  assert.ok(timers[0].cancelled, "leaving cancels");
-  menu.hoverMove(view, ["Close", "tab.close", { id: "t2" }], true, cx, open);
-  menu.hoverMove(view, ["Beta", "move-tab", { tab: "t2", to: "s2" }], true, cx, open);
-  assert.equal(timers.length, 1, "no timer for other rows");
-  menu.hoverMove(view, moveRow, true, cx, open);
-  timers[1].fn();
-  assert.equal(opened, 1);
+  const view = { at: 0, redraws: 0 };
+  const cx = {
+    timer: { after: (ms, fn) => { const t = { ms, cancelled: false, cancel() { t.cancelled = true; }, fire() { if (!t.cancelled) fn(cx); } }; timers.push(t); return t; } },
+    notify() { view.redraws++; },
+    mouse_position: () => pointer,
+    viewport_size: () => viewport,
+    stop_propagation() {},
+  };
+  const hover = (i, on) => menu.hoverMove(view, i, TAB_MENU[i], on, cx);
+  const key = (k) => menu.moveKey(view, { key: k }, TAB_MENU, cx);
+  // `choose` of the generated menu: the move row opens the list, any other row chooses once.
+  const choose = (i) => menu.openSide(view, i, TAB_MENU[i], cx) || menu.chooseOnce(view);
+  const frame = () => menu.moveFrame(view, cx, fake.div().child("MENU"), TAB_MENU).node;
+  return { view, cx, timers, hover, key, choose, frame, pending: () => timers.filter((t) => !t.cancelled) };
+}
+
+await test("resting on the move row opens the list after 300 ms and keeps the row highlighted; leaving first cancels", () => {
+  const m = menuView();
+  m.hover(MOVE, true);
+  assert.equal(m.timers[0].ms, 300);
+  m.hover(MOVE, false);
+  m.timers[0].fire();
+  assert.ok(!m.view.moveOpen, "left before 300 ms: no list");
+  m.hover(MOVE, true);
+  m.timers[1].fire();
+  assert.equal(m.view.moveOpen, true);
+  assert.equal(m.view.at, MOVE, "the move row is the selected one while the list is open");
+  assert.ok(m.view.redraws > 0);
+  m.hover(0, true);
+  m.hover(MOVE - 1, true);
+  assert.equal(m.timers.length, 4, "other rows start only the grace timer");
 });
 
-await test("a menu chooses once: a click cancels the hover timer, and a second choice is ignored", () => {
-  const timers = [];
-  const cx = { timer: { after: (ms, fn) => { const t = { ms, fn, cancelled: false, cancel() { t.cancelled = true; } }; timers.push(t); return t; } } };
-  const view = {};
-  menu.hoverMove(view, ["Move to space ▸", "move-tab", { tab: "t2", list: true }], true, cx, () => {});
-  assert.equal(menu.chooseOnce(view), true, "the click");
-  assert.ok(timers[0].cancelled, "the pending hover cannot open a second list");
-  assert.equal(menu.chooseOnce(view), false, "a timer that fired anyway, or a second click");
+await test("another row of the menu closes the list after the grace delay; the list or the move row again keeps it", () => {
+  const m = menuView();
+  m.choose(MOVE);
+  assert.equal(m.view.moveOpen, true, "a click opens it at once");
+  m.hover(3, true);
+  assert.equal(m.pending()[0].ms, 180);
+  menu.hoverList(m.view, true);
+  assert.equal(m.pending().length, 0, "pointer reached the list in time");
+  m.hover(3, true);
+  m.hover(MOVE, true);
+  assert.equal(m.pending().length, 0, "back on the move row");
+  m.hover(0, true);
+  m.pending()[0].fire();
+  assert.equal(m.view.moveOpen, false, "grace passed on another row: closed");
+});
+
+await test("one hover and one click give one list and one move", () => {
+  const m = menuView();
+  m.hover(MOVE, true);
+  m.choose(MOVE);
+  assert.equal(m.pending().length, 0, "the click took over the hover timer");
+  const node = m.frame();
+  const gamma = fake.findClick(node, "Gamma");
+  gamma(null, m.cx);
+  gamma(null, m.cx);
+  assert.deepEqual(fake.moves(), [["term2", "s1", "s3", '"two"', ""]]);
+  assert.deepEqual(fake.app.closed, ["o1"], "the popup closed once");
+  assert.equal(m.choose(0), false, "nothing else is chosen after the pick");
+});
+
+await test("keys: Right or Enter on the move row opens the list, Up/Down move in it, Enter picks; Left closes; Esc stays the menu's", () => {
+  const m = menuView();
+  m.view.at = MOVE;
+  assert.equal(m.key("right"), true);
+  assert.equal(m.view.moveOpen, true);
+  assert.equal(m.key("down"), true);
+  assert.equal(m.view.moveAt, 1);
+  assert.equal(m.key("down"), true);
+  assert.equal(m.view.moveAt, 0, "wraps");
+  assert.equal(m.key("up"), true);
+  assert.equal(m.view.moveAt, 1);
+  assert.equal(m.key("left"), true);
+  assert.equal(m.view.moveOpen, false);
+  assert.equal(m.key("enter"), true);
+  assert.equal(m.key("escape"), false, "the menu's own Esc closes the whole popup");
+  m.key("down");
+  assert.equal(m.key("enter"), true);
+  assert.deepEqual(fake.moves(), [["term2", "s1", "s3", '"two"', ""]]);
+  const other = menuView();
+  assert.equal(other.key("right") || other.key("enter") || other.key("left"), false, "other rows: the menu's own keys");
+  assert.ok(!other.view.moveOpen);
+});
+
+await test("the frame draws the menu, and the list beside it: right of it, left of it near the window's right edge", () => {
+  const right = menuView();
+  assert.ok(!fake.textOf(right.frame()).includes("Beta"), "closed: menu only");
+  right.choose(MOVE);
+  const kids = right.frame().kids;
+  assert.deepEqual(kids.map(words), ["MENU", "Beta Gamma"]);
+  const left = menuView({ pointer: { x: 1100, y: 40 } });
+  left.choose(MOVE);
+  assert.deepEqual(left.frame().kids.map(words), ["Beta Gamma", "MENU"]);
+  assert.equal(menu.listSide({ x: 1100 }, { width: 1400 }), "left");
+  assert.equal(menu.listSide({ x: 900 }, { width: 1400 }), "right");
+  assert.equal(menu.listSide({ x: 900 }, { width: 1400 }, 2), "left", "zoom: the panels take twice the window px");
+});
+
+await test("the listOpen prop (probe only) opens the menu with the list showing", () => {
+  const m = menuView({ props: { overlay: "o1", listOpen: true } });
+  assert.ok(fake.textOf(m.frame()).includes("Beta"));
 });
 
 // ---- overrides/apply.mjs in temporary homes ----
@@ -607,7 +670,15 @@ function buildCases(src) {
     assert.match(built.out, /written; Herdr is not running/, "no app on a temp home: no switch");
 
     const menuJs = read(home, "mods/menu-move-tab/main.js");
-    for (const part of ['import { moveItems, spaceItems, openMove, hoverMove, moveIcon, chooseOnce } from "./move-tab-menu.js";', "choose(i, cx) {\n    if (!chooseOnce(this)) return;", 'if (command === "move-tab") return moveIcon(args);', ".on_hover((on, cx) => hoverMove(this, it, on, cx, () => this.choose(i, cx)))", "...moveItems(tg), [\"Close\", \"tab.close\"", 'case "move-tab":\n      return spaceItems(tg);\n    case "space":', 'if (it[1] === "move-tab") openMove(it[2]); else if (it[1] === "worktree")']) {
+    for (const part of [
+      'import { moveItems, openSide, hoverMove, moveKey, moveFrame, moveIcon, chooseOnce } from "./move-tab-menu.js";',
+      "choose(i, cx) {\n    if (openSide(this, i, items(props(), this.git)[i], cx)) return;\n    if (!chooseOnce(this)) return;",
+      'if (command === "move-tab") return moveIcon(args);',
+      ".on_hover((on, cx) => hoverMove(this, i, it, on, cx))",
+      "...moveItems(tg), [\"Close\", \"tab.close\"",
+      ".on_key_down((e, cx) => {\n        if (moveKey(this, e, list, cx)) return cx.notify();",
+      "render(cx) {\n    return moveFrame(this, cx, this.menuPanel(cx), items(props(), this.git));\n  }\n\n  menuPanel(cx) {\n    const t = theme();",
+    ]) {
       assert.ok(once(menuJs, part), `menu clone has ${part} once`);
     }
     assert.ok(menuJs.startsWith(`// Generated by herdr-move-tab (overrides/apply.mjs) from Herdr ${src.version}, mod "menu"`));
@@ -616,7 +687,7 @@ function buildCases(src) {
     assert.deepEqual(JSON.parse(read(home, "mods/menu-move-tab/mod.json")).cloned_from, { name: "menu", version: src.version });
 
     const barJs = read(home, `mods/${clone}/main.js`);
-    assert.ok(once(barJs, 'mod: "menu-move-tab", kind: "popup", width: 200, props: { tab: "tab"'), "tab bar opens the generated menu");
+    assert.ok(once(barJs, 'mod: "menu-move-tab", kind: "popup", frame: "none", width: 404, props: { tab: "tab"'), "tab bar opens the generated menu, frameless, two panels wide");
     assert.ok(!barJs.includes(`mods/${tabbar}/`), "own asset paths renamed");
     if (tabbar === "sheet-tabs") assert.ok(barJs.includes("mods/sheet-tabs-move-tab/foot-"), "sheet-tabs asset paths point at the clone");
 
@@ -725,6 +796,15 @@ await test("FNV and layout fingerprints match the installed Herdr's installed.js
   assert.equal(fnv(src.files["mods/menu/main.js"]), src.installed.menu["main.js"]);
   assert.ok(layoutFingerprints(src.layout).includes(src.installed["layout:main"].json));
 });
+
+// Each anchor is found exactly once in the source of every tag, also without a binary to build.
+for (const src of sources.filter((s) => s.name.startsWith("v"))) {
+  await test(`[${src.name}] every anchor of patches.mjs is found once`, () => {
+    const menuJs = src.files["mods/menu/main.js"].toString();
+    for (const h of MENU_HUNKS) assert.ok(once(menuJs, h.anchor), `menu: ${h.name}`);
+    assert.ok(once(src.files[`mods/${tabbarOf(src)}/main.js`].toString(), TABBAR_ANCHOR), "tab bar");
+  });
+}
 
 for (const src of sources) {
   if (!BINS[src.version]) {

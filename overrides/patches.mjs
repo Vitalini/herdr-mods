@@ -13,7 +13,7 @@ export const MENU_HUNKS = [
   {
     name: "import the move rows",
     anchor: 'import { v_flex, h_flex } from "gpui-base";',
-    replace: 'import { v_flex, h_flex } from "gpui-base";\nimport { moveItems, spaceItems, openMove, hoverMove, moveIcon, chooseOnce } from "./move-tab-menu.js";',
+    replace: 'import { v_flex, h_flex } from "gpui-base";\nimport { moveItems, openSide, hoverMove, moveKey, moveFrame, moveIcon, chooseOnce } from "./move-tab-menu.js";',
   },
   {
     name: "the move row before Close in the tab menu",
@@ -21,29 +21,29 @@ export const MENU_HUNKS = [
     replace: '...moveItems(tg), ["Close", "tab.close", { id: tg.id }],',
   },
   {
-    name: "the space list is a menu of its own kind",
-    anchor: 'case "space":',
-    replace: 'case "move-tab":\n      return spaceItems(tg);\n    case "space":',
-  },
-  {
-    name: "the move rows draw their own icons",
+    name: "the move row draws its own icon",
     anchor: "function menuIcon(command, args) {",
     replace: 'function menuIcon(command, args) {\n  if (command === "move-tab") return moveIcon(args);',
   },
   {
-    name: "resting on the move row opens the space list",
+    name: "resting on the move row opens the space list; another row closes it",
     anchor: ".on_click((_e, cx) => this.choose(i, cx))",
-    replace: ".on_click((_e, cx) => this.choose(i, cx))\n            .on_hover((on, cx) => hoverMove(this, it, on, cx, () => this.choose(i, cx)))",
+    replace: ".on_click((_e, cx) => this.choose(i, cx))\n            .on_hover((on, cx) => hoverMove(this, i, it, on, cx))",
   },
   {
-    name: "a menu chooses once (a hover timer and a click are not two choices)",
+    name: "the move row opens the space list; any other row chooses once",
     anchor: "choose(i, cx) {",
-    replace: "choose(i, cx) {\n    if (!chooseOnce(this)) return;",
+    replace: "choose(i, cx) {\n    if (openSide(this, i, items(props(), this.git)[i], cx)) return;\n    if (!chooseOnce(this)) return;",
   },
   {
-    name: "a move row opens the space list or the tab menu, or starts the move",
-    anchor: 'if (it[1] === "worktree")',
-    replace: 'if (it[1] === "move-tab") openMove(it[2]); else if (it[1] === "worktree")',
+    name: "Right, Left, Up, Down and Enter reach the space list first",
+    anchor: ".on_key_down((e, cx) => {",
+    replace: ".on_key_down((e, cx) => {\n        if (moveKey(this, e, list, cx)) return cx.notify();",
+  },
+  {
+    name: "the menu is drawn as a panel, with the space list beside it",
+    anchor: "  render(cx) {\n    const t = theme();",
+    replace: "  render(cx) {\n    return moveFrame(this, cx, this.menuPanel(cx), items(props(), this.git));\n  }\n\n  menuPanel(cx) {\n    const t = theme();",
   },
 ];
 
@@ -51,7 +51,9 @@ export const TABBAR_HUNKS = [
   {
     name: "right-click opens the generated menu",
     anchor: TABBAR_ANCHOR,
-    replace: TABBAR_ANCHOR.replace('"menu"', `"${MENU}${SUFFIX}"`),
+    // No frame from Herdr (each panel draws its own), and room for the space list beside the
+    // menu: WIDTH in move-tab-menu.js.
+    replace: TABBAR_ANCHOR.replace('"menu", kind: "popup", width: 200', `"${MENU}${SUFFIX}", kind: "popup", frame: "none", width: 404`),
   },
 ];
 
