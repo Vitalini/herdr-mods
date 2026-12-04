@@ -30,8 +30,8 @@ Option B, by hand:
 1. Copy the mod folder:
 
    ```sh
-   git clone https://github.com/Vitalini/herdr-mods.git /tmp/herdr-mods
-   cp -R /tmp/herdr-mods/mods/move-tab ~/.config/herdr-app/mods/
+   git clone https://github.com/Vitalini/herdr-mods.git ~/herdr-mods
+   cp -R ~/herdr-mods/mods/move-tab ~/.config/herdr-app/mods/
    ```
 
 2. Add this line to the `global` section of `~/.config/herdr-app/keys.json`:
@@ -82,9 +82,9 @@ node overrides/apply.mjs --remove   # delete the copies and show Herdr's main la
 - Only Herdr's `main` layout gets the row. The `terminals` and `win98` layouts keep Herdr's menu.
 - On Herdr 0.1.20, layout options you picked for `main` in Settings > Look must be picked again for `main-move-tab`. The build prints a note when there are some.
 - A layout switch closes the kept windows of other mods: Herdr keeps them per layout. If a mod keeps a window (for example `reopen-tab`, whose tracker then stops), start it again once from the palette after each switch: the first build, `--remove`, and a build run while another layout is shown. The script prints a note when it switched.
-- If Herdr is not running, the build only writes the files and says so. Start Herdr and run it again, or pick `main-move-tab` with `Ctrl+Shift+L`.
+- If Herdr is not running, the build only writes the files and says so. Start Herdr and run it again, or pick `main-move-tab` with `Cmd+Shift+L` (`Ctrl+Shift+L` on Linux).
 - `--remove` switches back to `main` only when `main-move-tab` is shown, and deletes only what the build made. The build refuses to replace a `menu-move-tab`, tab-bar copy or `main-move-tab.json` that it did not make.
-- `Ctrl+Shift+L` cycles through the layouts: press it until Herdr's `main` shows, and again to come back to `main-move-tab`.
+- `Cmd+Shift+L` (`Ctrl+Shift+L` on Linux) cycles through the layouts: press it until Herdr's `main` shows, and again to come back to `main-move-tab`.
 
 ### After a Herdr upgrade
 
@@ -98,7 +98,7 @@ It rebuilds the copies from the new Herdr files. If it fails with a named anchor
 
 ### Troubleshooting
 
-- **The tab bar is empty after the switch.** Press `Ctrl+Shift+L` until Herdr's `main` layout shows, or run `node overrides/apply.mjs --remove`. `herdr-app status` names the mod that failed.
+- **The tab bar is empty after the switch.** Press `Cmd+Shift+L` (`Ctrl+Shift+L` on Linux) until Herdr's `main` layout shows, or run `node overrides/apply.mjs --remove`. `herdr-app status` names the mod that failed.
 - **No "Move to space ▸" row.** Check that `herdr-app status` shows `"layout": "main-move-tab"`, and that there is another space on the same machine.
 
 ## Check that it works
@@ -117,7 +117,7 @@ It rebuilds the copies from the new Herdr files. If it fails with a named anchor
 
 - Reads the app's spaces, panes and terminals through the mod API.
 - Runs `herdr-app do` with `terminal.park`, `space.select`, `terminal.keep`, `tab.rename`, `pane.rename`, `tab.select` and `pane.focus`. Only for the tab being moved and the space picked.
-- Runs each move as one `/bin/sh` process (the script is in `move.js`), so closing the popup or the menu cannot stop it half-way. While it runs it keeps a folder per terminal in `/tmp/herdr-move-tab/` (pid and arguments), and failure notes in `/tmp/herdr-move-tab/failed`. Both are removed when the move ends or the popup has shown the notes.
+- Runs each move as one `/bin/sh` process (the script is in `move.js`), so closing the popup or the menu cannot stop it half-way. While it runs it keeps a folder per terminal in `$TMPDIR/herdr-move-tab-<uid>/` (pid and arguments; a folder only you can open), and failure notes in `failed` there. Both are removed when the move ends or the popup has shown the notes.
 - No network.
 
 ## How it works

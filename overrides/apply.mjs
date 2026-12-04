@@ -245,6 +245,8 @@ function appStatus(home) {
     return null;
   }
 }
+// Herdr's default layout.switch key.
+const LAYOUT_KEY = process.platform === "darwin" ? "Cmd+Shift+L" : "Ctrl+Shift+L";
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const ourErrors = (status, names) => (status?.errors ?? []).filter((e) => names.some((n) => String(e).includes(n)));
 
@@ -253,13 +255,13 @@ const ourErrors = (status, names) => (status?.errors ?? []).filter((e) => names.
 // appear: wait until it reports no load error for `names` before saying the switch is done.
 function showLayout(home, name, { from = null, names = [] } = {}) {
   const status = appStatus(home);
-  if (!status) return "Herdr is not running: start it and run this again, or pick the layout with Ctrl+Shift+L";
+  if (!status) return `Herdr is not running: start it and run this again, or pick the layout with ${LAYOUT_KEY}`;
   if (status.layout === name || (from && status.layout !== from)) return null;
   sleep(1000);
   try {
     herdr(home, ["do", "layout.switch", JSON.stringify({ name })]);
   } catch (err) {
-    return `layout.switch to ${name} failed: ${String(err.stderr || err.message).trim()}. Press Ctrl+Shift+L, or run this again`;
+    return `layout.switch to ${name} failed: ${String(err.stderr || err.message).trim()}. Press ${LAYOUT_KEY}, or run this again`;
   }
   let errors = [];
   for (let i = 0; i < 25; i++) {
@@ -268,7 +270,7 @@ function showLayout(home, name, { from = null, names = [] } = {}) {
     sleep(200);
   }
   const note = "switched; kept windows of other mods on the old layout (reopen-tab, for one) closed: start them again from the palette";
-  return errors.length ? `${note}\nerrors: ${errors.join("; ")}. Press Ctrl+Shift+L until Herdr's main shows, or run --remove` : note;
+  return errors.length ? `${note}\nerrors: ${errors.join("; ")}. Press ${LAYOUT_KEY} until Herdr's main shows, or run --remove` : note;
 }
 
 function herdrVersion(home) {
@@ -384,7 +386,7 @@ function runRemove(home) {
   const meta = generatedMeta(home);
   if (!meta) return console.log("NONE");
   if (existsSync(join(home, "herdr-app.sock")) && !appStatus(home)) {
-    console.log("note: Herdr did not answer; if it runs on main-move-tab, its tab bar goes blank until you press Ctrl+Shift+L");
+    console.log(`note: Herdr did not answer; if it runs on main-move-tab, its tab bar goes blank until you press ${LAYOUT_KEY}`);
   }
   const switched = showLayout(home, LAYOUT, { from: LAYOUT_TO });
   if (switched?.startsWith("layout.switch")) stop(switched);

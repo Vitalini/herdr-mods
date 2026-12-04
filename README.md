@@ -20,7 +20,7 @@ Mods for [Herdr](https://herdr.dev), the terminal app. Each mod is one folder un
 
 ## Requirements
 
-- Herdr 0.1.20 (tested). `move-tab` was also tested on 0.1.18.
+- Herdr 0.1.20. `move-tab` is tested on 0.1.18 and 0.1.20, `reopen-tab` on 0.1.18.
 - macOS (tested). Linux is expected to work and is not tested.
 - Node.js 22.15 or newer, only for `overrides/` and the tests.
 
@@ -29,8 +29,8 @@ Mods for [Herdr](https://herdr.dev), the terminal app. Each mod is one folder un
 1. Copy the mod folder. Replace `move-tab` with the mod you want:
 
    ```sh
-   git clone https://github.com/Vitalini/herdr-mods.git /tmp/herdr-mods
-   cp -R /tmp/herdr-mods/mods/move-tab ~/.config/herdr-app/mods/
+   git clone https://github.com/Vitalini/herdr-mods.git ~/herdr-mods
+   cp -R ~/herdr-mods/mods/move-tab ~/.config/herdr-app/mods/
    ```
 
 2. Add the mod's key to the `global` section of `~/.config/herdr-app/keys.json`. The lines are in [`keys.json`](keys.json):
@@ -41,6 +41,8 @@ Mods for [Herdr](https://herdr.dev), the terminal app. Each mod is one folder un
    ```
 
    If a key is already bound, pick another one.
+
+   Keep the clone if you build the overrides below: they are rebuilt and removed from it.
 
 3. Check the mod:
 
@@ -61,6 +63,8 @@ node overrides/apply.mjs            # build the copies and show the main-move-ta
 node overrides/apply.mjs --check    # OK <version>, STALE ... (exit 1), or NONE
 node overrides/apply.mjs --remove   # delete the copies and show Herdr's main layout again
 ```
+
+Switching the layout closes the kept windows of other mods. After the first build and after `--remove`, start the `reopen-tab` tracker again from the palette: **Reopen closed tab: start tracker**.
 
 **After a Herdr upgrade,** run `node overrides/apply.mjs` again. The copies are frozen at the Herdr version they were built from; the first tab right-click after an upgrade shows a toast that says so. Details: [docs/move-tab.md](docs/move-tab.md#right-click-menu-optional).
 

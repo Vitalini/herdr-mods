@@ -16,14 +16,14 @@
 - Source: `focused().tab`. Its space, from `spaces()`. Its panes, from `panes()` filtered by tab.
 - Refuse when the tab has more than one pane, or its only pane is a mod pane (`terminal: null`). The app gives no split geometry, so splits cannot be rebuilt, and a mod pane cannot be parked.
 - Targets: every other space whose `machine` equals the source space's (`null` for this computer), in space order. `terminal.keep` places a terminal only on its own machine.
-- Move: the popup or the menu starts the runner (below) with `exec("/bin/sh", ["-c", RUNNER, "move-tab", "move", terminal, from, to, tabNameJSON, paneNameJSON], {timeout: 120000})` and does not wait for it. The runner, in one process:
-  1. Makes `/tmp/herdr-move-tab/<terminal>.lock/` with its pid and arguments. If it exists and its pid is alive, exit 3: the same move was asked twice. Then takes `run.lock` (one runner at a time) and first finishes moves whose runner died (the sweep).
+- Move: the popup or the menu starts the runner (below) with `exec("/bin/sh", ["-c", RUNNER, "move-tab", "move", terminal, from, to, tabNameJSON, paneNameJSON], {timeout: 600000})` (exec's maximum) and does not wait for it. Every value is an argument of the script and is expanded only inside quotes. The runner, in one process:
+  1. Records live in `$TMPDIR/herdr-move-tab-<uid>/`, made mode 700; a symlink or another user's folder there stops the runner. Makes `<terminal>.lock/` (a `/` in the address becomes `_`) with its pid and arguments. If it exists and its pid is alive, exit 3: the same move was asked twice. Then takes the `run.pid` symlink lock (one runner at a time; a dead pid frees it) and first finishes moves whose runner died (the sweep). A lock that cannot be had in 30 s, or a park that fails, is a failure note.
   2. `terminal.park {terminal}`, then polls `herdr-app ls` every 100 ms until no pane shows the terminal (up to 15 s; else a failure note, and the record stays for the next sweep).
   3. For the target, then the source space, then the shown space: `space.select`, `terminal.keep`, poll up to 5 s for a pane. "no running terminal" ends it ("has ended").
   4. Finds the new pane's tab and space in `herdr-app ls`. `tab.rename {id, name}`: the old name when the tab was named, else `""` (called by its number again). `pane.rename` when the pane had a name. `tab.select`, `pane.focus`.
-  5. Not in the target: a note in `/tmp/herdr-move-tab/failed`, then `herdr-app do mod.open '{"name":"move-tab"}'`. Removes the lock.
+  5. Not in the target: a note in `failed` in that folder, then `herdr-app do mod.open '{"name":"move-tab"}'`. Removes the lock.
 - The last tab of a space: parking its pane closes the tab, and an empty space closes too. The move runs only after the second Enter; the move function refuses a last tab without that flag.
-- Sweep (`RUNNER sweep`), each time the popup opens: for every lock whose pid is dead, steps 3 to 5 with its arguments; then print the failure notes and delete them. The popup toasts each line, and closes when it was opened only for them.
+- Sweep (`RUNNER sweep`), each time the popup opens: for every lock whose pid is dead, steps 3 to 5 with its arguments (a terminal that still gets no pane is tried by three sweeps, then only its note is left); then print the failure notes and delete them. The popup toasts each line, and closes when it was opened only for them.
 - Before the move, read the tab and the spaces again: a tab that became its space's last one since the popup opened asks first, and a gone target is refused. A click on a space row never confirms closing a space; the confirm line has its own "Move and close «Space»" row.
 
 ## Built from

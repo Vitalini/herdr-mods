@@ -32,8 +32,8 @@ Option B, by hand:
 1. Copy the mod folder:
 
    ```sh
-   git clone https://github.com/Vitalini/herdr-mods.git /tmp/herdr-mods
-   cp -R /tmp/herdr-mods/mods/reopen-tab ~/.config/herdr-app/mods/
+   git clone https://github.com/Vitalini/herdr-mods.git ~/herdr-mods
+   cp -R ~/herdr-mods/mods/reopen-tab ~/.config/herdr-app/mods/
    ```
 
 2. Add this line to the `global` section of `~/.config/herdr-app/keys.json`:
@@ -59,7 +59,7 @@ The mod works in a hidden 2 by 2 px window. Nothing starts it on install. Start 
 - Open the command palette and run **Reopen closed tab: start tracker**.
 - Or run `herdr-app do mod.open --name reopen-tab`.
 
-The window is kept: Herdr opens it again on each later start, by itself. Until the tracker runs, the key does nothing and closed tabs are not recorded.
+The window is kept: Herdr opens it again on each later start, by itself. A layout switch closes it (Herdr keeps windows per layout), for example the `move-tab` overrides build or its `--remove`: start the tracker again after one. Until the tracker runs, the key does nothing and closed tabs are not recorded.
 
 ## Claude Code resume setup
 
@@ -69,7 +69,7 @@ The resume command comes from Herdr Core. Each terminal can report how to resume
 
    ```sh
    mkdir -p ~/.claude/hooks
-   cp /tmp/herdr-mods/extras/claude-code/hc-resume-report.sh ~/.claude/hooks/
+   cp ~/herdr-mods/extras/claude-code/hc-resume-report.sh ~/.claude/hooks/
    chmod +x ~/.claude/hooks/hc-resume-report.sh
    ```
 
@@ -135,7 +135,7 @@ The hook does nothing outside Herdr: it exits when `OSC7577_TOKEN` is not set. H
 
 ## Troubleshooting
 
-- **The key does nothing.** The tracker is not running: run "Reopen closed tab: start tracker" and check `herdr-app status`. Or another binding uses the key: search `~/.config/herdr-app/keys.json` for `cmd-shift-t`.
+- **The key does nothing.** The tracker is not running, for example after a layout switch: run "Reopen closed tab: start tracker" and check `herdr-app status`. Or another binding uses the key: search `~/.config/herdr-app/keys.json` for `cmd-shift-t`.
 - **The tab comes back as a plain shell.** The terminal had no resume report: the hook is not installed, or the session started before the hook. Use the `jq` line above to check.
 - **"Nothing to reopen".** The tab was closed while the tracker was not running or under another layout, or its folder was deleted.
 - **After a Herdr upgrade.** Run `herdr-app check ~/.config/herdr-app/mods/reopen-tab` and check `herdr-app status` for errors.
