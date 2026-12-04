@@ -131,6 +131,7 @@ The hook does nothing outside Herdr: it exits when `OSC7577_TOKEN` is not set. H
 - A running Claude turn and its background agents are lost. The session continues from its last saved state.
 - The tab's position in the space is not restored.
 - Only this computer's spaces. Tabs on other machines are not recorded.
+- A tab moved to another space is not recorded: its terminal shows up in a tab again. The tracker waits up to 1.5 s for that; a terminal that shows up later (a very slow move) is recorded as a closed tab.
 
 ## Troubleshooting
 
@@ -147,7 +148,7 @@ The hook does nothing outside Herdr: it exits when `OSC7577_TOKEN` is not set. H
 
 ## Status
 
-Tested on Herdr 0.1.18 / macOS. Not yet verified: persistence across an app restart.
+Tested on Herdr 0.1.18 / macOS; the recording also on 0.1.20. `node test/reopen-tab.mjs` tests the recording offline; `node test/live.mjs`, with the tracker running, moves a tab and closes one in its own spaces and checks the stack. Not yet verified: persistence across an app restart.
 
 ## License
 

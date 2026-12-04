@@ -16,12 +16,12 @@ Mods for [Herdr](https://herdr.dev), the terminal app. Each mod is one folder un
 | `keys.json` | The key bindings of `move-tab` and `reopen-tab`, as an example. |
 | `overrides/` | Repo tooling: a script that builds patched copies of Herdr's shipped mods. Today it adds the right-click row of `move-tab`. |
 | `extras/claude-code/` | The Claude Code hook that `reopen-tab` uses for `claude --resume`. |
-| `test/` | Tests for `move-tab`, `jira-pane-links` and `overrides/`. |
+| `test/` | Tests for `move-tab`, `reopen-tab`, `jira-pane-links` and `overrides/`. |
 | `docs/` | One guide per mod. |
 
 ## Requirements
 
-- Herdr 0.1.20. `move-tab` is tested on 0.1.18 and 0.1.20, `reopen-tab` on 0.1.18, `jira-pane-links` on 0.1.20.
+- Herdr 0.1.20. `move-tab` is tested on 0.1.18 and 0.1.20, `reopen-tab` on 0.1.18 (its recording also on 0.1.20), `jira-pane-links` on 0.1.20.
 - macOS (tested). Linux is expected to work and is not tested.
 - Node.js 22.15 or newer, only for `overrides/` and the tests.
 
@@ -88,8 +88,9 @@ The key is the block's `"id"` in the layout. The value is the block's new `conte
 
 ```sh
 node test/jira-pane-links.mjs  # offline
+node test/reopen-tab.mjs       # offline
 node test/overrides.mjs        # offline; HERDR_SRC=<clone of herdrdev/herdr-app> adds its source tags
-node test/live.mjs             # moves tabs in the running app, only in its own zz-move-test-* spaces
+node test/live.mjs             # moves tabs in the running app, only in its own zz-move-test-* spaces; with the reopen-tab tracker running, also checks what it records
 ```
 
 ## License

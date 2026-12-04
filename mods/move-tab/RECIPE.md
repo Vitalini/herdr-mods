@@ -47,7 +47,7 @@
 - `exec` kills its program after 30 s unless `timeout` says more; a closed view does not kill it.
 - `mod.open` toggles: a failed move closes a move-tab popup that is open at that moment instead of opening one. The failure note waits for the next open.
 - `herdr-app ls` shows no pane names and no `named` flag for tabs. A Node test cannot read a pane name back.
-- A `reopen-tab` mod that diffs tabs records the park as a closed tab.
+- A mod that diffs tabs to find closed ones sees the park as a close. `reopen-tab` holds a gone tab while its terminal runs and drops it when the terminal shows up in a tab again.
 
 ## Right-click menu (optional layer)
 

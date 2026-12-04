@@ -138,7 +138,6 @@ Herdr runs every terminal in herdr-core, apart from the window. The mod takes th
 - Only spaces on the same machine. Herdr cannot place a terminal on another machine.
 - The window shows the target space after the move. The move takes a fraction of a second; a space you pick in that moment can get the tab instead, because Herdr places it in the shown space.
 - The target space must exist. The popup does not make a new space.
-- With the `reopen-tab` mod also running, a moved tab is recorded there as a closed tab. Its Reopen key later opens a plain shell in the old space for it.
 
 ## Troubleshooting
 
@@ -154,7 +153,7 @@ Herdr runs every terminal in herdr-core, apart from the window. The mod takes th
 
 ## Test
 
-`node test/live.mjs` moves tabs in the running app. It makes its own spaces named `zz-move-test-*` with counter terminals, refuses to touch anything else, closes its spaces at the end, and puts the shown space, tab and pane back. It also moves the active tab through the real menu path, with a test mod (`zz-move-test-menu`) it installs and removes, and fails when a move view is left open. It prints one `PASS` or `FAIL` line per check and a summary line. Each run leaves the closed test spaces in Herdr's list of recent spaces.
+`node test/live.mjs` moves tabs in the running app. It makes its own spaces named `zz-move-test-*` with counter terminals, refuses to touch anything else, closes its spaces at the end, and puts the shown space, tab and pane back. It also moves the active tab through the real menu path, with a test mod (`zz-move-test-menu`) it installs and removes, and fails when a move view is left open. With the `reopen-tab` tracker running, it also checks that a moved tab is not recorded there as closed and a closed one is, once, and puts the reopen-tab stack back as it was. It prints one `PASS` or `FAIL` line per check and a summary line. Each run leaves the closed test spaces in Herdr's list of recent spaces.
 
 `node test/overrides.mjs` tests the popup, the move runner (against a fake `herdr-app`, including its failure paths) and the right-click menu offline: the menu rows, and `apply.mjs` build, check, rebuild and remove in temporary Herdr homes made from the installed Herdr and, when `HERDR_SRC` names a clone of herdrdev/herdr-app, from its source tags. It never touches your Herdr folder. It needs Node.js 22.15 or newer (`module.registerHooks`).
 
