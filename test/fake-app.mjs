@@ -48,7 +48,8 @@ export function exec(cmd, args, opts) {
 // The moves started, as [terminal, from, to, tab name JSON, pane name JSON].
 export const moves = () => app.runs.filter((r) => r.args[0] === "move").map((r) => r.args.slice(1));
 
-// gpui-kit / gpui-base: elements keep their text and click handlers so tests can read and click them.
+// gpui-kit / gpui-base: elements keep their text, click handler, background (a theme token name)
+// and svg icon path so tests can read and click them.
 function element() {
   const node = { kids: [], text: [], click: null };
   const el = new Proxy(node, {
@@ -57,6 +58,7 @@ function element() {
       if (key === "child") return (c) => { if (c?.node) node.kids.push(c.node); else if (c != null) node.text.push(String(c)); return el; };
       if (key === "children") return (cs) => { cs.forEach((c) => el.child(c)); return el; };
       if (key === "on_click") return (fn) => { node.click = fn; return el; };
+      if (key === "bg") return (color) => { node.bg = color; return el; };
       if (key === "when") return (cond, fn) => (cond ? fn(el) : el);
       return () => el;
     },
@@ -64,12 +66,15 @@ function element() {
   return el;
 }
 export const textOf = (node) => [...node.text, ...node.kids.map(textOf)].join(" ");
-export const findClick = (node, text) =>
-  (node.click && textOf(node).includes(text) ? node.click : null) ?? node.kids.map((k) => findClick(k, text)).find(Boolean);
+export const findClick = (node, text) => findRow(node, text)?.click;
+export const findRow = (node, text) =>
+  (node.click && textOf(node).includes(text) ? node : null) ?? node.kids.map((k) => findRow(k, text)).find(Boolean);
+export const iconOf = (node) => node.icon ?? node.kids.map(iconOf).find(Boolean);
+export const nodesOf = (node) => [node, ...node.kids.flatMap(nodesOf)];
 
 export class View {}
 export const div = element;
-export const svg = element;
+export const svg = (path) => { const el = element(); el.node.icon = path; return el; };
 export const v_flex = element;
 export const h_flex = element;
 export const Input = { new: element };

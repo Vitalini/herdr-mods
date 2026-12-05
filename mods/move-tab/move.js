@@ -13,8 +13,8 @@
 // view: once started it shows the terminal again, in the target space, else back in the
 // source space, else in the space that is shown.
 
-// What can be moved from tab `tabId`. `spaces` and `panes` have the shapes of the mod API's
-// spaces() and panes(). Returns { error } or { source, targets }.
+// What can be moved from tab `tabId`, from the mod API's spaces() and panes(): { error }, or
+// { source, targets, choices } where `choices` is `targets` with the source space in its place.
 export function inspect(spaces, panes, tabId) {
   const space = spaces.find((s) => s.tabs.some((t) => t.id === tabId));
   if (!space) return { error: "No tab to move." };
@@ -30,31 +30,26 @@ export function inspect(spaces, panes, tabId) {
       terminal: own[0].terminal, pane_name: own[0].name ?? null,
     },
     targets: targetsOf(spaces, space),
+    choices: sameMachine(spaces, space),
   };
 }
 
 // terminal.keep places a terminal only on its own machine.
-function targetsOf(spaces, space) {
-  const machine = space.machine ?? null;
-  return spaces.filter((s) => s.id !== space.id && (s.machine ?? null) === machine);
-}
+const sameMachine = (spaces, space) => spaces.filter((s) => (s.machine ?? null) === (space.machine ?? null));
+const targetsOf = (spaces, space) => sameMachine(spaces, space).filter((s) => s !== space);
 
-const LABEL_MAX = 24;
-
-// The space list that the tab menu's "Move to space ▸" row opens for tab `tabId`:
-// [{ label, args: { tab, to? } }], one row per other space, at most `max`; past that a last
-// "More…" row opens the picker. No other space gives []. Split tabs get rows too; choosing
-// one tells why it cannot move.
+// Rows { label, args: { tab, to? }, current? } of the "Move to space" list for tab `tabId`, []
+// with no other space: every space of its machine in order, its own marked `current`, and past
+// `max` a last "More…" row (the picker) that never hides the own space.
 export function menuEntries(spaces, tabId, max = 8) {
   const space = spaces.find((s) => s.tabs.some((t) => t.id === tabId));
   if (!space) return [];
-  const targets = targetsOf(spaces, space);
-  const shown = targets.length > max ? targets.slice(0, max - 1) : targets;
-  const rows = shown.map((s) => ({
-    label: s.name.length > LABEL_MAX ? s.name.slice(0, LABEL_MAX - 1) + "…" : s.name,
-    args: { tab: tabId, to: s.id },
-  }));
-  if (shown.length < targets.length) rows.push({ label: "More…", args: { tab: tabId } });
+  const all = sameMachine(spaces, space);
+  if (all.length < 2) return [];
+  const shown = all.length > max ? all.slice(0, max - 1) : all;
+  if (!shown.includes(space)) shown[shown.length - 1] = space;
+  const rows = shown.map((s) => ({ label: s.name, args: { tab: tabId, to: s.id }, ...(s === space && { current: true }) }));
+  if (shown.length < all.length) rows.push({ label: "More…", args: { tab: tabId } });
   return rows;
 }
 

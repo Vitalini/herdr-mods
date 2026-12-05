@@ -40,47 +40,57 @@ const space = (id, name, tabs, machine = null) => ({ id, name, machine, tabs });
 
 // ---- menuEntries ----
 
-await test("space list rows for the other spaces, in space order", () => {
-  const spaces = [space("s1", "Alpha", [tab("t1")]), space("s2", "Beta", []), space("s3", "Gamma", [])];
+await test("space list rows for every space of the machine in space order, the tab's own marked current", () => {
+  const spaces = [space("s1", "Alpha", []), space("s2", "Beta", [tab("t1")]), space("s3", "Gamma", [])];
   assert.deepEqual(menuEntries(spaces, "t1"), [
-    { label: "Beta", args: { tab: "t1", to: "s2" } },
+    { label: "Alpha", args: { tab: "t1", to: "s1" } },
+    { label: "Beta", args: { tab: "t1", to: "s2" }, current: true },
     { label: "Gamma", args: { tab: "t1", to: "s3" } },
   ]);
 });
 
 await test("a space on another machine is not listed", () => {
   const spaces = [space("s1", "Alpha", [tab("t1")]), space("s2", "Remote", [], "m2"), space("s3", "Gamma", [])];
-  assert.deepEqual(menuEntries(spaces, "t1").map((e) => e.args.to), ["s3"]);
+  assert.deepEqual(menuEntries(spaces, "t1").map((e) => e.args.to), ["s1", "s3"]);
 });
 
 await test("up to the cap every space gets a row", () => {
-  const others = Array.from({ length: 8 }, (_, i) => space(`o${i}`, `Other ${i}`, []));
+  const others = Array.from({ length: 7 }, (_, i) => space(`o${i}`, `Other ${i}`, []));
   const rows = menuEntries([space("s1", "Alpha", [tab("t1")]), ...others], "t1");
-  assert.deepEqual(rows.map((e) => e.args.to), others.map((o) => o.id));
+  assert.deepEqual(rows.map((e) => e.args.to), ["s1", ...others.map((o) => o.id)]);
 });
 
 await test("past the cap the list ends with a More… row that opens the picker", () => {
   const others = Array.from({ length: 300 }, (_, i) => space(`o${i}`, `Other ${i}`, []));
   const rows = menuEntries([space("s1", "Alpha", [tab("t1")]), ...others], "t1");
   assert.equal(rows.length, 8);
-  assert.deepEqual(rows.slice(0, 7).map((e) => e.args.to), others.slice(0, 7).map((o) => o.id));
+  assert.deepEqual(rows.slice(0, 7).map((e) => e.args.to), ["s1", ...others.slice(0, 6).map((o) => o.id)]);
   assert.deepEqual(rows[7], { label: "More…", args: { tab: "t1" } });
+});
+
+await test("past the cap the tab's own space stays listed: it takes the last space row", () => {
+  const others = Array.from({ length: 30 }, (_, i) => space(`o${i}`, `Other ${i}`, []));
+  others.splice(20, 0, space("s1", "Alpha", [tab("t1")]));
+  const rows = menuEntries(others, "t1");
+  assert.deepEqual(rows.map((e) => e.args.to), ["o0", "o1", "o2", "o3", "o4", "o5", "s1", undefined]);
+  assert.equal(rows[6].current, true);
+  assert.equal(rows[7].label, "More…");
 });
 
 await test("only one space gives no rows", () => {
   assert.deepEqual(menuEntries([space("s1", "Alpha", [tab("t1"), tab("t2")])], "t2"), []);
 });
 
-await test("a long space name is cut to a 24-character label", () => {
+await test("a long space name stays whole: the row cuts it to its width", () => {
   const long = "x".repeat(40);
-  const [row] = menuEntries([space("s1", "Alpha", [tab("t1")]), space("s2", long, [])], "t1");
-  assert.equal(row.label, `${"x".repeat(23)}…`);
+  const [, row] = menuEntries([space("s1", "Alpha", [tab("t1")]), space("s2", long, [])], "t1");
+  assert.equal(row.label, long);
 });
 
 await test("a split tab still gets rows (the popup refuses it)", () => {
   // menuEntries does not look at panes: two panes in t1 change nothing.
   const spaces = [space("s1", "Alpha", [tab("t1")]), space("s2", "Beta", [])];
-  assert.equal(menuEntries(spaces, "t1").length, 1);
+  assert.equal(menuEntries(spaces, "t1").length, 2);
 });
 
 // ---- the popup, opened with props ----
@@ -190,7 +200,36 @@ await test("popup with only a tab is the picker for that tab, not the focused on
   assert.equal(view.src.tab, "t2");
   assert.deepEqual(fake.moves(), []);
   assert.ok(text().includes("Move «two» from «Alpha» to…"));
-  assert.deepEqual(view.targets().map((s) => s.name), ["Beta", "Gamma"]);
+  assert.deepEqual(view.targets().map((s) => s.name), ["Alpha", "Beta", "Gamma"]);
+});
+
+await test("picker: the tab's own space is listed with a check and the cursor; other spaces have a folder", async () => {
+  const { view, cx } = await open({ tab: "t3", overlay: "o1" });
+  assert.equal(view.targets()[view.at].name, "Beta", "the cursor starts on the tab's own space");
+  const node = view.render(cx).node;
+  assert.match(fake.iconOf(fake.findRow(node, "Beta")), /workspace-chrome\/check\.svg$/);
+  assert.match(fake.iconOf(fake.findRow(node, "Alpha")), /workspace-chrome\/folder\.svg$/);
+  assert.match(fake.iconOf(fake.findRow(node, "Gamma")), /workspace-chrome\/folder\.svg$/);
+});
+
+await test("picker: Enter or a click on the tab's own space closes the popup and moves nothing", async () => {
+  const enter = await open({ tab: "t2", overlay: "o1" });
+  enter.view.enter(enter.cx);
+  assert.deepEqual(fake.moves(), []);
+  assert.deepEqual(fake.app.toasts, []);
+  assert.deepEqual(fake.app.closed, ["o1"]);
+  // A space's last tab: no "Move and close" question for its own space.
+  const last = await open({ tab: "t5", overlay: "o2" });
+  fake.findClick(last.view.render(last.cx).node, "Gamma")(null, last.cx);
+  assert.deepEqual(fake.moves(), []);
+  assert.deepEqual(fake.app.toasts, []);
+  assert.deepEqual(fake.app.closed, ["o2"]);
+  assert.ok(!last.text().includes("Move and close"));
+  // Opened with the own space as the target, as the menu never does.
+  await open({ tab: "t5", to: "s3", overlay: "o3" });
+  assert.deepEqual(fake.moves(), []);
+  assert.deepEqual(fake.app.toasts, []);
+  assert.deepEqual(fake.app.closed, ["o3"]);
 });
 
 await test("popup without a tab prop works on the focused tab", async () => {
@@ -217,6 +256,7 @@ await test("a tab that became its space's last one since the popup opened asks f
   const { view, cx, text } = await open({ tab: "t1", overlay: "o1" });
   fake.app.spaces[0].tabs = fake.app.spaces[0].tabs.filter((t) => t.id !== "t2");
   fake.app.panes = fake.app.panes.filter((p) => p.tab !== "t2");
+  view.at = 1;
   view.enter(cx);
   assert.deepEqual(fake.moves(), []);
   assert.ok(text().includes("«Alpha» has no other tab and will close."));
@@ -447,14 +487,16 @@ const menu = await import("../overrides/move-tab-menu.js");
 
 await test("tab menu gets one move row whatever the number of spaces", () => {
   fake.reset({ ...world(), focused: { space: "s1", tab: "t1" } });
-  assert.deepEqual(menu.moveItems({ id: "t2", space: "s1" }), [["Move to space ▸", "move-tab", { tab: "t2", list: true }]]);
+  assert.deepEqual(menu.moveItems({ id: "t2", space: "s1" }), [["Move to space", "move-tab", { tab: "t2", list: true }]]);
 });
 
-await test("the space list has a row per other space and no Back; a space row starts the move with no popup", () => {
+await test("the space list has a row per space and no Back; a space row starts the move with no popup", () => {
   fake.reset({ ...world(), focused: { space: "s1", tab: "t1" } });
   const rows = menu.spaceRows("t2");
-  assert.deepEqual(rows.map((r) => [r.label, r.args]), [["Beta", { tab: "t2", to: "s2" }], ["Gamma", { tab: "t2", to: "s3" }]]);
-  menu.openMove(rows[1].args);
+  assert.deepEqual(rows.map((r) => [r.label, r.args, !!r.current]), [
+    ["Alpha", { tab: "t2", to: "s1" }, true], ["Beta", { tab: "t2", to: "s2" }, false], ["Gamma", { tab: "t2", to: "s3" }, false],
+  ]);
+  menu.openMove(rows[2].args);
   assert.equal(fake.app.overlays.length, 0, "no popup");
   assert.deepEqual(fake.moves(), [["term2", "s1", "s3", '"two"', ""]]);
   assert.equal(fake.app.toasts.length, 0, "an unbuilt adapter never warns");
@@ -489,8 +531,12 @@ await test("icons: folder for the move row and spaces, search for More…, never
   assert.equal(icon({ tab: "t2" }), "search");
 });
 
+await test("the move row ends in a chevron, as a row that opens a list does", () => {
+  assert.match(fake.iconOf(menu.moveTrail(fake.theme()).node), /workspace-chrome\/chevron-right\.svg$/);
+});
+
 // The tab menu as the generated menu has it, and a menu view with fake timers.
-const TAB_MENU = [["Rename", "tab.rename", { id: "t2" }], ["New tab", "tab.new", { space: "s1" }], ["Move to space ▸", "move-tab", { tab: "t2", list: true }], ["Close", "tab.close", { id: "t2" }]];
+const TAB_MENU = [["Rename", "tab.rename", { id: "t2" }], ["New tab", "tab.new", { space: "s1" }], ["Move to space", "move-tab", { tab: "t2", list: true }], ["Close", "tab.close", { id: "t2" }]];
 const MOVE = 2;
 const words = (node) => fake.textOf(node).split(/\s+/).filter(Boolean).join(" ");
 function menuView({ pointer = { x: 100, y: 40 }, viewport = { width: 1400, height: 900 }, props: p = { overlay: "o1" } } = {}) {
@@ -508,7 +554,7 @@ function menuView({ pointer = { x: 100, y: 40 }, viewport = { width: 1400, heigh
   const key = (k) => menu.moveKey(view, { key: k }, TAB_MENU, cx);
   // `choose` of the generated menu: the move row opens the list, any other row chooses once.
   const choose = (i) => menu.openSide(view, i, TAB_MENU[i], cx) || menu.chooseOnce(view);
-  const frame = () => menu.moveFrame(view, cx, fake.div().child("MENU"), TAB_MENU).node;
+  const frame = () => menu.moveFrame(view, cx, () => fake.div().child("MENU"), TAB_MENU).node;
   return { view, cx, timers, hover, key, choose, frame, pending: () => timers.filter((t) => !t.cancelled) };
 }
 
@@ -559,21 +605,24 @@ await test("one hover and one click give one list and one move", () => {
   assert.equal(m.choose(0), false, "nothing else is chosen after the pick");
 });
 
-await test("keys: Right or Enter on the move row opens the list, Up/Down move in it, Enter picks; Left closes; Esc stays the menu's", () => {
+await test("keys: Right or Enter on the move row opens the list on the tab's own space, Up/Down move in it, Enter picks; Left closes; Esc stays the menu's", () => {
   const m = menuView();
   m.view.at = MOVE;
   assert.equal(m.key("right"), true);
   assert.equal(m.view.moveOpen, true);
+  assert.equal(m.view.moveAt, 0, "the cursor starts on Alpha, the tab's own space");
   assert.equal(m.key("down"), true);
   assert.equal(m.view.moveAt, 1);
-  assert.equal(m.key("down"), true);
-  assert.equal(m.view.moveAt, 0, "wraps");
   assert.equal(m.key("up"), true);
-  assert.equal(m.view.moveAt, 1);
+  assert.equal(m.view.moveAt, 0);
+  assert.equal(m.key("up"), true);
+  assert.equal(m.view.moveAt, 2, "wraps");
   assert.equal(m.key("left"), true);
   assert.equal(m.view.moveOpen, false);
   assert.equal(m.key("enter"), true);
+  assert.equal(m.view.moveAt, 0, "opened again on the tab's own space");
   assert.equal(m.key("escape"), false, "the menu's own Esc closes the whole popup");
+  m.key("down");
   m.key("down");
   assert.equal(m.key("enter"), true);
   assert.deepEqual(fake.moves(), [["term2", "s1", "s3", '"two"', ""]]);
@@ -587,18 +636,63 @@ await test("the frame draws the menu, and the list beside it: right of it, left 
   assert.ok(!fake.textOf(right.frame()).includes("Beta"), "closed: menu only");
   right.choose(MOVE);
   const kids = right.frame().kids;
-  assert.deepEqual(kids.map(words), ["MENU", "Beta Gamma"]);
+  assert.deepEqual(kids.map(words), ["MENU", "Alpha Beta Gamma"]);
   const left = menuView({ pointer: { x: 1100, y: 40 } });
   left.choose(MOVE);
-  assert.deepEqual(left.frame().kids.map(words), ["Beta Gamma", "MENU"]);
+  assert.deepEqual(left.frame().kids.map(words), ["Alpha Beta Gamma", "MENU"]);
   assert.equal(menu.listSide({ x: 1100 }, { width: 1400 }), "left");
   assert.equal(menu.listSide({ x: 900 }, { width: 1400 }), "right");
   assert.equal(menu.listSide({ x: 900 }, { width: 1400 }, 2), "left", "zoom: the panels take twice the window px");
 });
 
-await test("the listOpen prop (probe only) opens the menu with the list showing", () => {
+await test("the list marks the tab's own space: a check in the accent color, the cursor on it; other spaces a folder", () => {
+  const m = menuView();
+  m.choose(MOVE);
+  const list = m.frame().kids[1];
+  const alpha = fake.findRow(list, "Alpha");
+  const beta = fake.findRow(list, "Beta");
+  assert.match(fake.iconOf(alpha), /workspace-chrome\/check\.svg$/);
+  assert.match(fake.iconOf(beta), /workspace-chrome\/folder\.svg$/);
+  assert.equal(alpha.bg, "selected", "the cursor row, before any key");
+  assert.equal(beta.bg, undefined);
+});
+
+await test("a click or Enter on the tab's own space closes the menu and moves nothing", () => {
+  const click = menuView();
+  click.choose(MOVE);
+  fake.findClick(click.frame().kids[1], "Alpha")(null, click.cx);
+  assert.deepEqual(fake.moves(), []);
+  assert.deepEqual(fake.app.toasts, []);
+  assert.deepEqual(fake.app.overlays, []);
+  assert.deepEqual(fake.app.closed, ["o1"]);
+  assert.equal(click.choose(0), false, "the menu acted once");
+  const enter = menuView();
+  enter.view.at = MOVE;
+  enter.key("right");
+  enter.key("enter");
+  assert.deepEqual(fake.moves(), []);
+  assert.deepEqual(fake.app.toasts, []);
+  assert.deepEqual(fake.app.closed, ["o1"]);
+});
+
+await test("past 8 spaces a rule sits above More…, as above New list… in Move to List", () => {
+  const m = menuView();
+  for (let i = 0; i < 10; i++) fake.app.spaces.push({ id: `x${i}`, name: `X${i}`, machine: null, tabs: [] });
+  m.choose(MOVE);
+  const list = m.frame().kids[1];
+  const rules = fake.nodesOf(list).filter((n) => n.bg === "border");
+  assert.equal(rules.length, 1);
+  assert.ok(fake.nodesOf(list).some((n) => n.kids.includes(rules[0]) && fake.textOf(n).trim() === "More…"));
+});
+
+await test("the listOpen prop (probe only) opens the menu as a click on the move row leaves it", () => {
   const m = menuView({ props: { overlay: "o1", listOpen: true } });
-  assert.ok(fake.textOf(m.frame()).includes("Beta"));
+  const list = m.frame().kids[1];
+  assert.ok(fake.textOf(list).includes("Beta"));
+  assert.equal(m.view.at, MOVE);
+  assert.equal(fake.findRow(list, "Alpha").bg, "selected");
+  m.view.moveOpen = false;
+  assert.equal(m.frame().kids.length, 1, "closed once, the prop does not open it again");
 });
 
 // ---- overrides/apply.mjs in temporary homes ----
@@ -752,13 +846,14 @@ function buildCases(src) {
 
     const menuJs = read(home, "mods/menu-move-tab/main.js");
     for (const part of [
-      'import { moveItems, openSide, hoverMove, moveKey, moveFrame, moveIcon, chooseOnce } from "./move-tab-menu.js";',
+      'import { moveItems, openSide, hoverMove, moveKey, moveFrame, moveIcon, moveTrail, chooseOnce } from "./move-tab-menu.js";',
       "choose(i, cx) {\n    if (openSide(this, i, items(props(), this.git)[i], cx)) return;\n    if (!chooseOnce(this)) return;",
       'if (command === "move-tab") return moveIcon(args);',
+      '.child(it[1] === "move-tab" ? moveTrail(t) : div().text_size(11).text_color(t.dim).child(shortcut(it[1], it[2])))',
       ".on_hover((on, cx) => hoverMove(this, i, it, on, cx))",
       "...moveItems(tg), [\"Close\", \"tab.close\"",
       ".on_key_down((e, cx) => {\n        if (moveKey(this, e, list, cx)) return cx.notify();",
-      "render(cx) {\n    return moveFrame(this, cx, this.menuPanel(cx), items(props(), this.git));\n  }\n\n  menuPanel(cx) {\n    const t = theme();",
+      "render(cx) {\n    return moveFrame(this, cx, () => this.menuPanel(cx), items(props(), this.git));\n  }\n\n  menuPanel(cx) {\n    const t = theme();",
     ]) {
       assert.ok(once(menuJs, part), `menu clone has ${part} once`);
     }

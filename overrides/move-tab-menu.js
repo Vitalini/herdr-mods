@@ -1,8 +1,8 @@
-// The "Move to space ▸" row of Herdr's tab right-click menu and the space list it opens beside
+// The "Move to space" row of Herdr's tab right-click menu and the space list it opens beside
 // the menu. overrides/apply.mjs copies this file and move.js into the generated menu mod, which
 // adds moveItems() to its tab items, draws itself through moveFrame(), calls openSide() first in
 // its choose(), hoverMove() when the pointer enters or leaves a row, moveKey() first in its key
-// handler, and moveIcon() for the icon of the move row.
+// handler, moveIcon() for the icon of the move row and moveTrail() in place of its shortcut.
 //
 // The tab bar opens that menu as a popup with no frame of its own (`frame: "none"`) and room for
 // two panels: moveFrame() draws the menu and, while it is open, the space list as two panels in
@@ -34,19 +34,24 @@ function warnStale() {
 // The one tab-menu row [label, "move-tab", { tab, list }], or none when no space can take the tab.
 export function moveItems(target) {
   warnStale();
-  return menuEntries(spaces(), target?.id).length ? [["Move to space ▸", "move-tab", { tab: target.id, list: true }]] : [];
+  return menuEntries(spaces(), target?.id).length ? [["Move to space", "move-tab", { tab: target.id, list: true }]] : [];
 }
 
 const isMoveRow = (it) => it?.[1] === "move-tab" && it[2]?.list;
 
-// The space list for a tab: one row per other space, capped, "More…" last.
+// The space list for a tab: one row per space of its machine, its own marked `current`, capped,
+// "More…" last.
 export const spaceRows = (tab) => menuEntries(spaces(), tab);
+
+const icon = (name) => `mods/workspace-chrome/${name}.svg`;
 
 // Icons from Herdr's own set: a folder for the move row and a space, a search glass for "More…"
 // (it opens the picker).
 export function moveIcon(args) {
-  return `mods/workspace-chrome/${args?.to || args?.list ? "folder" : "search"}.svg`;
+  return icon(args?.to || args?.list ? "folder" : "search");
 }
+
+export const moveTrail = (t) => svg(icon("chevron-right")).size(12).flex_none().text_color(t.dim);
 
 // A space row (`to`) starts the move runner at once: the runner is its own process, so the menu
 // closing right after cannot stop it. A space's last tab asks first in the move-tab popup;
@@ -75,7 +80,7 @@ export function chooseOnce(menu) {
   return true;
 }
 
-// How long the pointer rests on "Move to space ▸" before the list opens.
+// How long the pointer rests on "Move to space" before the list opens.
 export const HOVER_MS = 300;
 // How long the list stays after the pointer enters another row of the menu, so that a diagonal
 // move from the row toward the list, across a neighbour row, does not close it.
@@ -91,13 +96,17 @@ function cancelTimers(menu) {
 // timer) and says whether it was. `keys` puts the keyboard in the list.
 export function openSide(menu, i, it, cx, keys = false) {
   if (!isMoveRow(it)) return false;
+  showList(menu, i, it, keys);
+  cx.notify();
+  return true;
+}
+
+function showList(menu, i, it, keys) {
   cancelTimers(menu);
   menu.at = i;
   menu.moveOpen = true;
   menu.moveKeys = keys;
-  menu.moveAt = 0;
-  cx.notify();
-  return true;
+  menu.moveAt = Math.max(0, spaceRows(it[2].tab).findIndex((r) => r.current));
 }
 
 function closeSide(menu, cx) {
@@ -124,11 +133,10 @@ export function hoverList(menu, hovered) {
   if (hovered) cancelTimers(menu);
 }
 
-// A space row of the list: closes the menu, then starts the move once.
-export function pick(menu, args) {
+export function pick(menu, row) {
   if (!chooseOnce(menu)) return;
   closeOverlay(props()?.overlay);
-  openMove(args);
+  if (!row.current) openMove(row.args);
 }
 
 // Keys before the menu's own: Right or Enter on the move row opens the list with the keyboard in
@@ -145,7 +153,7 @@ export function moveKey(menu, e, list, cx) {
     }
     if (e.key === "down") menu.moveAt = (menu.moveAt + 1) % rows.length;
     else if (e.key === "up") menu.moveAt = (menu.moveAt + rows.length - 1) % rows.length;
-    else if (e.key === "enter") rows[menu.moveAt] && pick(menu, rows[menu.moveAt].args);
+    else if (e.key === "enter") rows[menu.moveAt] && pick(menu, rows[menu.moveAt]);
     else if (e.key === "left") closeSide(menu, cx);
     else return false;
     return true;
@@ -169,36 +177,42 @@ export function listSide(pointer, viewport, zoom = 1) {
 
 const stop = (_e, cx) => cx.stop_propagation();
 
-// The whole popup: `panel` is the menu as Herdr draws it, `list` its items.
+// Check on the current row and rule above "More…" as in "Move to List", AlexJoom/herdr-space-lists space-groups/menu.js (Apache-2.0).
+function listRow(menu, r, j, t) {
+  return v_flex()
+    .when(!r.args.to, (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
+    .child(h_flex()
+      .id(`ml-${j}`)
+      .h(ROW)
+      .px(8)
+      .gap(9)
+      .rounded(7)
+      .items_center()
+      .text_color(t.foreground)
+      .when(j === menu.moveAt, (el) => el.bg(t.selected))
+      .hover((s) => s.bg(t.hover))
+      .on_click(() => pick(menu, r))
+      .child(svg(r.current ? icon("check") : moveIcon(r.args)).size(14).flex_none().text_color(r.current ? t.accent : t.muted))
+      .child(div().flex_1().min_w(0).truncate().child(r.label)));
+}
+
+// The whole popup: `panel()` draws the menu as Herdr does, `list` is its items.
 export function moveFrame(menu, cx, panel, list) {
   const t = theme();
   // `herdr-app check` renders with a context that has no window: no pointer, no viewport.
   menu.moveOrigin ??= cx.mouse_position?.();
-  // The probe opens the menu with the list already open, for a screenshot.
-  menu.moveOpen ??= !!props()?.listOpen;
   const k = list.findIndex(isMoveRow);
+  // The probe opens the menu with the list already open, as a click on the move row leaves it.
+  if (menu.moveOpen === undefined && k >= 0 && props()?.listOpen) showList(menu, k, list[k], false);
   const rows = menu.moveOpen && k >= 0 ? spaceRows(list[k][2].tab) : [];
   const box = (el) => el.w(PANEL).flex_none().bg(t.popover).border_1().border_color(t.border).rounded(8).shadow_lg().on_mouse_down("left", stop);
   const side = listSide(menu.moveOrigin, cx.viewport_size?.(), Number(settings().zoom) || 1);
   const listPanel = rows.length
     ? box(v_flex().id("move-list").mt(k * ROW).p(5).text_size(12.8))
       .on_hover((on) => hoverList(menu, on))
-      .children(rows.map((r, j) =>
-        h_flex()
-          .id(`ml-${j}`)
-          .h(ROW)
-          .px(8)
-          .gap(9)
-          .rounded(7)
-          .items_center()
-          .text_color(t.foreground)
-          .when(menu.moveKeys && j === menu.moveAt, (el) => el.bg(t.selected))
-          .hover((s) => s.bg(t.hover))
-          .on_click(() => pick(menu, r.args))
-          .child(svg(moveIcon(r.args)).size(14).flex_none().text_color(t.muted))
-          .child(div().flex_1().child(r.label))))
+      .children(rows.map((r, j) => listRow(menu, r, j, t)))
     : null;
-  const menuPanel = box(div().overflow_hidden()).child(panel);
+  const menuPanel = box(div().overflow_hidden()).child(panel());
   // A press on the empty part of the popup closes it, as a press outside does.
   return h_flex()
     .id("move-frame")

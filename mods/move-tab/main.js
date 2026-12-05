@@ -1,4 +1,4 @@
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { checking, props, closeOverlay, notify, exec, focused, spaces, panes, theme } from "herdr";
 import { inspect, runnerArgs, RUN_LIMIT } from "./move.js";
@@ -29,7 +29,8 @@ export default class MoveTab extends View {
     const found = inspect(spaces(), panes(), p.tab ?? focused()?.tab);
     this.error = found.error ?? (found.targets.length ? null : "No other space on this machine.");
     this.src = found.source;
-    this.all = found.targets ?? [];
+    this.all = found.choices ?? [];
+    this.at = Math.max(0, this.all.findIndex((s) => s.id === this.src?.space));
     this.ready = true;
     if (this.to) this.direct(cx);
     else if (!this.error) this.input.focus();
@@ -52,6 +53,7 @@ export default class MoveTab extends View {
       notify({ title: "Move tab", body: this.error ?? "That space is gone.", level: "info" });
       return this.close();
     }
+    if (target.id === this.src.space) return this.close();
     if (this.src.last) this.confirm = target;
     else this.go(target, cx);
   }
@@ -76,6 +78,7 @@ export default class MoveTab extends View {
     }
     const target = this.targets()[this.at];
     if (!target) return;
+    if (target.id === this.src.space) return this.close();
     // The last tab closes its space: ask first, move on the second Enter.
     if (this.src.last && (click || this.confirm?.id !== target.id)) {
       this.confirm = target;
@@ -130,11 +133,12 @@ export default class MoveTab extends View {
     const title = (text) => div().text_size(15).font_semibold().text_color(t.foreground).child(text);
     const line = (text, color = t.dim) => div().px(10).text_color(color).child(text);
     if (this.error) return root.child(title("Move tab to space")).child(line(this.error)).child(line("Enter or Esc to close."));
-    const row = (id, text, selected, click) =>
+    const row = (id, text, selected, click, icon = null) =>
       h_flex().id(id).mx(4).px(10).h(32).items_center().rounded(7).gap(10).cursor_pointer()
         .when(selected, (el) => el.bg(t.hover))
         .hover((st) => st.bg(t.hover))
         .on_click((_e, cx) => click(cx))
+        .when(!!icon, (el) => el.child(icon))
         .child(div().flex_1().truncate().text_color(t.foreground).child(text));
     if (this.to) {
       if (!this.confirm) return root;
@@ -148,9 +152,12 @@ export default class MoveTab extends View {
 
     const list = this.targets();
     if (this.at >= list.length) this.at = Math.max(0, list.length - 1);
-    const space = (s, i) =>
-      row("mt-" + s.id, s.name, i === this.at, (cx) => { this.at = i; this.enter(cx, true); })
+    const space = (s, i) => {
+      const here = s.id === this.src.space;
+      const icon = svg(`mods/workspace-chrome/${here ? "check" : "folder"}.svg`).size(14).flex_none().text_color(here ? t.accent : t.muted);
+      return row("mt-" + s.id, s.name, i === this.at, (cx) => { this.at = i; this.enter(cx, true); }, icon)
         .child(div().text_size(11).text_color(t.dim).child(`${s.tabs.length} ${s.tabs.length === 1 ? "tab" : "tabs"}`));
+    };
     return root
       .child(title(`Move «${this.src.tab_name}» from «${this.src.space_name}» to…`))
       .child(h_flex().h(36).flex_none().px(10).items_center().rounded(9).border_1().border_color(t.accent).bg(t.background)

@@ -13,7 +13,7 @@ export const MENU_HUNKS = [
   {
     name: "import the move rows",
     anchor: 'import { v_flex, h_flex } from "gpui-base";',
-    replace: 'import { v_flex, h_flex } from "gpui-base";\nimport { moveItems, openSide, hoverMove, moveKey, moveFrame, moveIcon, chooseOnce } from "./move-tab-menu.js";',
+    replace: 'import { v_flex, h_flex } from "gpui-base";\nimport { moveItems, openSide, hoverMove, moveKey, moveFrame, moveIcon, moveTrail, chooseOnce } from "./move-tab-menu.js";',
   },
   {
     name: "the move row before Close in the tab menu",
@@ -24,6 +24,11 @@ export const MENU_HUNKS = [
     name: "the move row draws its own icon",
     anchor: "function menuIcon(command, args) {",
     replace: 'function menuIcon(command, args) {\n  if (command === "move-tab") return moveIcon(args);',
+  },
+  {
+    name: "the move row ends in a chevron",
+    anchor: ".child(div().text_size(11).text_color(t.dim).child(shortcut(it[1], it[2])))",
+    replace: '.child(it[1] === "move-tab" ? moveTrail(t) : div().text_size(11).text_color(t.dim).child(shortcut(it[1], it[2])))',
   },
   {
     name: "resting on the move row opens the space list; another row closes it",
@@ -43,7 +48,7 @@ export const MENU_HUNKS = [
   {
     name: "the menu is drawn as a panel, with the space list beside it",
     anchor: "  render(cx) {\n    const t = theme();",
-    replace: "  render(cx) {\n    return moveFrame(this, cx, this.menuPanel(cx), items(props(), this.git));\n  }\n\n  menuPanel(cx) {\n    const t = theme();",
+    replace: "  render(cx) {\n    return moveFrame(this, cx, () => this.menuPanel(cx), items(props(), this.git));\n  }\n\n  menuPanel(cx) {\n    const t = theme();",
   },
 ];
 
