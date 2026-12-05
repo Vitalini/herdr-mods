@@ -19,7 +19,6 @@ const REASONS = {
   unverified: "No saved conversation was found for this session: it wakes as a plain shell tab with the same name and folder.",
 };
 
-const isClaudePane = (p) => !!p.terminal && (p.program?.key === "claude" || p.app === "claude-code");
 const stop = (_e, cx) => cx.stop_propagation();
 
 // The tab now, with its space, panes, Claude pane and terminal, or null when it is gone, remote or holds no Claude Code.
@@ -27,7 +26,7 @@ function locate(tabId) {
   const space = spaces().find((s) => s.tabs.some((t) => t.id === tabId));
   if (!space || space.machine != null) return null;
   const own = panes().filter((p) => p.tab === tabId);
-  const pane = own.find(isClaudePane);
+  const pane = own.find(S.isClaudePane);
   if (!pane) return null;
   return { space, tab: space.tabs.find((t) => t.id === tabId), panes: own, pane, term: terminals().find((t) => t.address === pane.terminal) ?? null };
 }
@@ -48,7 +47,9 @@ export default class SleepTab extends View {
     else this.startList(p, cx);
   }
 
+  // Herdr also calls this when it closes the popup itself (a press outside, Esc).
   close() {
+    if (this.mode === "list") setShared(S.CLOSED_KEY, Date.now());
     const id = props()?.overlay;
     if (id) closeOverlay(id);
   }
@@ -158,7 +159,12 @@ export default class SleepTab extends View {
     cx.spawn(async (cx) => {
       await cx.sleep(0);
       await this.tidy(cx);
-      if (p.select) this.select(p.select, cx);
+      // The live test's probe adds `wake` or `remove` to act on the preselected row as a click would.
+      if (p.select && p.remove) this.remove(p.select, cx);
+      else if (p.select) {
+        if (p.wake) this.pendingWake = p.select;
+        this.select(p.select, cx);
+      }
       cx.notify();
     });
   }

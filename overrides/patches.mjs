@@ -62,8 +62,54 @@ export const TABBAR_HUNKS = [
   },
 ];
 
-// Our own files, copied into the generated menu (repo path -> file name there).
+// With the sleep-tab mod installed: the "Sleep" row, applied to the menu after MENU_HUNKS.
+export const SLEEP_MENU_HUNKS = [
+  {
+    name: "import the sleep row",
+    anchor: 'from "./move-tab-menu.js";',
+    replace: 'from "./move-tab-menu.js";\nimport { sleepItems, sleepIcon, chooseSleep } from "./sleep-tab-menu.js";',
+  },
+  {
+    name: "the sleep row after the move row",
+    anchor: "...moveItems(tg), ",
+    replace: "...moveItems(tg), ...sleepItems(tg), ",
+  },
+  {
+    name: "the sleep row draws a moon",
+    anchor: 'if (command === "move-tab") return moveIcon(args);',
+    replace: 'if (command === "move-tab") return moveIcon(args);\n  if (command === "sleep-tab") return sleepIcon();',
+  },
+  {
+    name: "the sleep row opens the sleep popup",
+    anchor: "if (!chooseOnce(this)) return;",
+    replace: "if (!chooseOnce(this)) return;\n    if (chooseSleep(items(props(), this.git)[i])) return;",
+  },
+];
+
+// With sleep-tab installed and the sheet-tabs tab bar (Herdr 0.1.20): the "Sleeping N" chip,
+// pinned after the spacer, outside the scrolling tabs, left of Files and Changes.
+export const SLEEP_TABBAR_HUNKS = [
+  {
+    name: "import the Sleeping chip",
+    anchor: '} from "./sidebar.js";',
+    replace: '} from "./sidebar.js";\nimport { sleepChip, sleepWidth } from "./sleep-tab-bar.js";',
+  },
+  {
+    name: "the chip takes its room from the tabs",
+    anchor: "const tabRoom = rowWidth - left - right - restore - captionWidth - 28;",
+    replace: "const tabRoom = rowWidth - left - right - restore - captionWidth - 28 - sleepWidth(space, compact);",
+  },
+  {
+    name: "the Sleeping chip at the right end of the tab row",
+    anchor: ".child(div().flex_1())",
+    replace: ".child(div().flex_1())\n      .child(sleepChip(space, compact))",
+  },
+];
+
+// Our own files, copied into the generated menu and tab bar (repo path -> file name there).
 export const MENU_FILES = { "overrides/move-tab-menu.js": "move-tab-menu.js", "mods/move-tab/move.js": "move.js" };
+export const SLEEP_MENU_FILES = { "overrides/sleep-tab-menu.js": "sleep-tab-menu.js", "mods/sleep-tab/sleep.js": "sleep.js" };
+export const TABBAR_FILES = { "overrides/sleep-tab-bar.js": "sleep-tab-bar.js", "mods/sleep-tab/sleep.js": "sleep.js" };
 
 // The line of move-tab-menu.js that the build replaces with the version it built for.
 export const STAMP_ANCHOR = "const STAMP = null;";

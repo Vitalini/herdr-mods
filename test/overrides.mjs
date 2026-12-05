@@ -16,8 +16,8 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { menuEntries, RUNNER, runnerArgs } from "../mods/move-tab/move.js";
-import { fnv, layoutFingerprints } from "../overrides/apply.mjs";
-import { MENU_HUNKS, TABBAR_ANCHOR } from "../overrides/patches.mjs";
+import { build, fnv, layoutFingerprints } from "../overrides/apply.mjs";
+import { MENU_HUNKS, SLEEP_MENU_HUNKS, SLEEP_TABBAR_HUNKS, TABBAR_ANCHOR } from "../overrides/patches.mjs";
 import * as fake from "./fake-app.mjs";
 
 const FAKE = new URL("./fake-app.mjs", import.meta.url).href;
@@ -101,6 +101,9 @@ registerHooks({
     // The build copies move.js next to the menu adapter; in the repo it lives in the mod.
     if (specifier === "./move.js" && context.parentURL?.endsWith("/overrides/move-tab-menu.js")) {
       return { url: new URL("../mods/move-tab/move.js", import.meta.url).href, shortCircuit: true };
+    }
+    if (specifier === "./sleep.js" && /\/overrides\/sleep-tab-(menu|bar)\.js$/.test(context.parentURL ?? "")) {
+      return { url: new URL("../mods/sleep-tab/sleep.js", import.meta.url).href, shortCircuit: true };
     }
     return next(specifier, context);
   },
@@ -695,6 +698,84 @@ await test("the listOpen prop (probe only) opens the menu as a click on the move
   assert.equal(m.frame().kids.length, 1, "closed once, the prop does not open it again");
 });
 
+// ---- the Sleep row and the Sleeping chip ----
+
+const sleepMenu = await import("../overrides/sleep-tab-menu.js");
+const chip = await import("../overrides/sleep-tab-bar.js");
+const SL = await import("../mods/sleep-tab/sleep.js");
+
+// world() with Claude Code in t2 (by its program), t3 (by its app) and t6 on another machine.
+function sleepWorld() {
+  const w = world();
+  w.panes[1] = { ...w.panes[1], program: { key: "claude" } };
+  w.panes[2] = { ...w.panes[2], app: "claude-code" };
+  w.spaces.push(space("r1", "Remote", [tab("t6")], "m2"));
+  w.panes.push({ pane: "p6", tab: "t6", terminal: "term6", program: { key: "claude" } });
+  return w;
+}
+
+await test("the Sleep row is there for a tab on this computer that runs Claude Code, and for no other tab", () => {
+  fake.reset({ ...sleepWorld(), props: { overlay: "o1" } });
+  assert.deepEqual(sleepMenu.sleepItems({ id: "t2", space: "s1" }), [["Sleep", "sleep-tab", { tab: "t2" }]]);
+  assert.deepEqual(sleepMenu.sleepItems({ id: "t3", space: "s2" }), [["Sleep", "sleep-tab", { tab: "t3" }]]);
+  assert.deepEqual(sleepMenu.sleepItems({ id: "t1", space: "s1" }), [], "a shell tab");
+  assert.deepEqual(sleepMenu.sleepItems({ id: "t6", space: "r1" }), [], "a tab on another machine");
+  fake.app.panes[1].terminal = null;
+  assert.deepEqual(sleepMenu.sleepItems({ id: "t2", space: "s1" }), [], "a Claude pane without a terminal");
+  assert.equal(sleepMenu.sleepIcon(), "mods/sleep-tab/moon.svg");
+});
+
+await test("choosing Sleep closes the menu and opens the sleep popup for that tab; other rows are left to the menu", () => {
+  fake.reset({ ...sleepWorld(), props: { overlay: "o1" } });
+  assert.equal(sleepMenu.chooseSleep(["Close", "tab.close", { id: "t2" }]), false);
+  assert.equal(sleepMenu.chooseSleep(undefined), false);
+  assert.deepEqual([fake.app.closed, fake.app.overlays], [[], []]);
+  assert.equal(sleepMenu.chooseSleep(["Sleep", "sleep-tab", { tab: "t2" }]), true);
+  assert.deepEqual(fake.app.closed, ["o1"]);
+  assert.deepEqual(fake.app.overlays, [SL.sleepSpec("t2")]);
+});
+
+const sleeper = (id, space_id, more = {}) => ({
+  id, slept_at: Date.now() - 60000, space_id, space_name: "x", space_named: true, tab_id: `gone-${id}`, tab_name: id, tab_named: true, ...more,
+});
+// The chip with s1 shown: two entries asleep in s1, one in s2, one waking and one whose tab is still open.
+function chipWorld(entries) {
+  fake.reset({ ...world(), props: null });
+  fake.app.shared.set(SL.KEY, { v: 1, rev: 4, entries });
+  return fake.app.spaces[0];
+}
+const chipEntries = () => [
+  sleeper("aaaaaaa1", "s1"), sleeper("aaaaaaa2", "s1"), sleeper("bbbbbbb1", "s2"),
+  sleeper("ccccccc1", "s1", { waking_at: Date.now() }), sleeper("ddddddd1", "s1", { tab_id: "t1" }),
+];
+
+await test("the chip shows the shown space's sleeping tabs: Sleeping 2, or the count alone when compact; none, no chip", () => {
+  const s1 = chipWorld(chipEntries());
+  const full = chip.sleepChip(s1, false).node;
+  assert.equal(words(full), "Sleeping 2");
+  assert.match(fake.iconOf(full), /mods\/sleep-tab\/moon\.svg$/);
+  assert.equal(words(chip.sleepChip(s1, true).node), "2");
+  assert.ok(chip.sleepWidth(s1, false) > chip.sleepWidth(s1, true) && chip.sleepWidth(s1, true) > 0);
+  assert.equal(words(chip.sleepChip(fake.app.spaces[2], false).node), "", "Gamma has none");
+  assert.equal(chip.sleepWidth(fake.app.spaces[2], false), 0);
+  assert.equal(chip.sleepWidth(undefined, false), 0, "no space shown");
+  chipWorld([]);
+  assert.equal(words(chip.sleepChip(s1, false).node), "");
+  fake.app.shared.set(SL.KEY, { v: 2, entries: [] });
+  assert.equal(words(chip.sleepChip(s1, false).node), "", "an unreadable list shows nothing");
+});
+
+await test("a click on the chip opens the list of its space beside it, but not right after the list closed", () => {
+  const s1 = chipWorld(chipEntries());
+  const click = fake.findClick(chip.sleepChip(s1, false).node, "Sleeping");
+  fake.app.shared.set(SL.CLOSED_KEY, Date.now() - 100);
+  click(null, {});
+  assert.deepEqual(fake.app.overlays, [], "the press that closed the list");
+  fake.app.shared.set(SL.CLOSED_KEY, Date.now() - 1000);
+  click(null, {});
+  assert.deepEqual(fake.app.overlays, [SL.listSpec("s1")]);
+});
+
 // ---- overrides/apply.mjs in temporary homes ----
 
 const APPLY = join(REPO, "overrides/apply.mjs");
@@ -1116,6 +1197,74 @@ function addCases(src) {
   });
 }
 
+// The sleep-tab mod as the build finds it: only its mod.json counts.
+const installSleep = (home) => cpSync(join(REPO, "mods/sleep-tab"), join(home, "mods/sleep-tab"), { recursive: true });
+const generated = (home) => treeHash(home, (rel) => rel === "mods" || rel === "layouts" || /^mods\/[^/]+-move-tab(\/|$)/.test(rel) || rel === "layouts/main-move-tab.json");
+
+// With sleep-tab installed: the Sleep row in the menu, the chip in a sheet-tabs tab bar, the features in overrides.json, and --check tracking them.
+function sleepCases(src) {
+  const version = src.ownVersion ? null : src.version;
+  const tabbar = tabbarOf(src);
+  const clone = `${tabbar}-move-tab`;
+  const read = (home, path) => readFileSync(join(home, path), "utf8");
+  return Promise.all([
+    test(`[${src.name}] sleep-tab adds the Sleep row and the Sleeping chip; --check follows its install and removal; without it the build is as before`, () => {
+      const home = newHome(src);
+      const plain = apply(home, version);
+      assert.equal(plain.code, 0, plain.out);
+      assert.ok(!plain.out.includes("Sleeping"), plain.out);
+      const before = generated(home);
+      const files = (dir) => readdirSync(join(home, dir)).sort();
+      assert.ok(!files("mods/menu-move-tab").some((f) => f.startsWith("sleep")), "no sleep file without sleep-tab");
+      assert.ok(!read(home, "mods/menu-move-tab/main.js").includes("sleep"), "no sleep hunk without sleep-tab");
+      assert.equal(JSON.parse(read(home, "mods/menu-move-tab/overrides.json")).features, undefined);
+
+      installSleep(home);
+      const stale = apply(home, version, "--check");
+      assert.equal(stale.code, 1);
+      assert.match(stale.out, /^STALE .*sleep-tab installed since the build \(sleep_row, sleep_chip\)/);
+      const built = apply(home, version);
+      assert.equal(built.code, 0, built.out);
+      const menuJs = read(home, "mods/menu-move-tab/main.js");
+      for (const h of SLEEP_MENU_HUNKS) assert.ok(once(menuJs, h.replace), `menu: ${h.name}`);
+      assert.equal(read(home, "mods/menu-move-tab/sleep-tab-menu.js"), read(REPO, "overrides/sleep-tab-menu.js"));
+      assert.equal(read(home, "mods/menu-move-tab/sleep.js"), read(REPO, "mods/sleep-tab/sleep.js"));
+      const barJs = read(home, `mods/${clone}/main.js`);
+      for (const h of SLEEP_TABBAR_HUNKS) assert.ok(once(barJs, h.replace), `tab bar: ${h.name}`);
+      const at = (part) => barJs.indexOf(part);
+      assert.ok(at(".children(shown.map(item))") < at(".child(div().flex_1())") && at(".child(div().flex_1())") < at("sleepChip(space, compact)")
+        && at("sleepChip(space, compact)") < at('panelButton("files"'), "the chip: after the scrolling tabs and the spacer, before Files");
+      assert.equal(read(home, `mods/${clone}/sleep-tab-bar.js`), read(REPO, "overrides/sleep-tab-bar.js"));
+      assert.equal(read(home, `mods/${clone}/sleep.js`), read(REPO, "mods/sleep-tab/sleep.js"));
+      assert.deepEqual(JSON.parse(read(home, "mods/menu-move-tab/overrides.json")).features, { sleep_row: true, sleep_chip: true });
+      assert.equal(apply(home, version, "--check").out, `OK ${src.version}`);
+      assert.match(apply(home, version).out, /unchanged/);
+
+      rmSync(join(home, "mods/sleep-tab"), { recursive: true });
+      assert.match(apply(home, version, "--check").out, /^STALE .*sleep-tab removed since the build \(sleep_row, sleep_chip\)/);
+      assert.equal(apply(home, version).code, 0);
+      assert.equal(generated(home), before, "removed again: the build is byte for byte the one without sleep-tab");
+    }),
+    test(`[${src.name}] a missing chip anchor stops the build and changes nothing`, () => {
+      const home = newHome(src);
+      installSleep(home);
+      const anchor = ".child(div().flex_1())";
+      const path = join(home, "mods", tabbar, "main.js");
+      const text = readFileSync(path, "utf8").replace(anchor, ".child(div().flex_1().min_w(0))");
+      writeFileSync(path, text);
+      const installed = JSON.parse(readFileSync(join(home, "installed.json"), "utf8"));
+      installed[tabbar]["main.js"] = fnv(Buffer.from(text));
+      writeFileSync(join(home, "installed.json"), JSON.stringify(installed, null, 2));
+      const before = treeHash(home);
+      const r = apply(home, version);
+      assert.equal(r.code, 1);
+      assert.ok(r.out.includes(`anchor ${JSON.stringify(anchor)} found 0 times, want 1`), r.out);
+      assert.match(r.out, /nothing changed$/);
+      assert.equal(treeHash(home), before);
+    }),
+  ]);
+}
+
 const sources = [];
 if (existsSync(join(REAL_HOME, "installed.json"))) sources.push(sourceFromInstalled());
 else skipped.push("installed (no Herdr home)");
@@ -1138,12 +1287,33 @@ await test("FNV and layout fingerprints match the installed Herdr's installed.js
   assert.ok(layoutFingerprints(src.layout).includes(src.installed["layout:main"].json));
 });
 
-// Each anchor is found exactly once in the source of every tag, also without a binary to build.
+// Each anchor is found exactly once in the source of every tag, also without a binary to build;
+// the Sleep row's anchors after the move hunks, the chip's in a sheet-tabs tab bar.
 for (const src of sources.filter((s) => s.name.startsWith("v"))) {
   await test(`[${src.name}] every anchor of patches.mjs is found once`, () => {
-    const menuJs = src.files["mods/menu/main.js"].toString();
+    let menuJs = src.files["mods/menu/main.js"].toString();
     for (const h of MENU_HUNKS) assert.ok(once(menuJs, h.anchor), `menu: ${h.name}`);
-    assert.ok(once(src.files[`mods/${tabbarOf(src)}/main.js`].toString(), TABBAR_ANCHOR), "tab bar");
+    for (const h of MENU_HUNKS) menuJs = menuJs.replace(h.anchor, () => h.replace);
+    for (const h of SLEEP_MENU_HUNKS) assert.ok(once(menuJs, h.anchor), `menu: ${h.name}`);
+    const barJs = src.files[`mods/${tabbarOf(src)}/main.js`].toString();
+    assert.ok(once(barJs, TABBAR_ANCHOR), "tab bar");
+    if (tabbarOf(src) === "sheet-tabs") for (const h of SLEEP_TABBAR_HUNKS) assert.ok(once(barJs, h.anchor), `tab bar: ${h.name}`);
+  });
+}
+
+// The build in memory, also for a version with no binary to check its mods: a `tabs` tab bar (0.1.18) gets the row and no chip.
+for (const src of sources) {
+  await test(`[${src.name}] with sleep-tab the build adds the Sleep row everywhere and the chip only to sheet-tabs`, () => {
+    const home = newHome(src);
+    installSleep(home);
+    const out = build(home, src.version);
+    const chipped = tabbarOf(src) === "sheet-tabs";
+    assert.deepEqual(out.meta.features, { sleep_row: true, sleep_chip: chipped });
+    assert.ok(out.mods["menu-move-tab"]["sleep-tab-menu.js"] && out.mods["menu-move-tab"]["sleep.js"]);
+    const bar = out.mods[`${tabbarOf(src)}-move-tab`];
+    assert.equal(!!bar["sleep-tab-bar.js"], chipped);
+    assert.equal(bar["main.js"].toString().includes("sleepChip"), chipped);
+    assert.equal(out.notes.some((n) => n.includes("the Sleeping chip needs the sheet-tabs tab bar")), !chipped, out.notes.join("; "));
   });
 }
 
@@ -1156,6 +1326,7 @@ for (const src of sources) {
   await failCases(src);
   await blockCases(src);
   await addCases(src);
+  if (tabbarOf(src) === "sheet-tabs") await sleepCases(src);
 }
 
 const v18 = sources.find((s) => s.name === "v0.1.18");

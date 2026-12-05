@@ -1,6 +1,8 @@
 // The sleep-tab list `{ v: 1, rev, entries }` in the shared key KEY and its rules, free of host calls so the tab menu and the tab bar can use them too.
 
 export const KEY = "sleep-tab.tabs";
+// When the list popup last closed: the press that closes it also reaches the chip under it.
+export const CLOSED_KEY = "sleep-tab.closed-at";
 export const MOD = "sleep-tab";
 export const ICON = "mods/sleep-tab/moon.svg";
 export const SCREEN_MAX = 16 * 1024;
@@ -12,6 +14,7 @@ export const OLD_MS = 25 * 86400000;
 export const SEARCH_FROM = 9;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isClaudePane = (p) => !!p?.terminal && (p.program?.key === "claude" || p.app === "claude-code");
 export const isEntryId = (id) => typeof id === "string" && /^[a-z0-9]{8,32}$/.test(id);
 export const newId = (now, random = Math.random) => `${now.toString(36)}${random().toString(36).slice(2, 10)}`.replace(/[^a-z0-9]/g, "").slice(0, 32);
 

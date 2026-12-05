@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Builds the right-click "Move to «Space»" overrides from the installed Herdr's own files.
+// Builds the right-click "Move to «Space»" overrides from the installed Herdr's own files, and,
+// with the sleep-tab mod installed, the "Sleep" row and the tab bar's "Sleeping N" chip.
 //
 //   node overrides/apply.mjs            build (again after a Herdr upgrade) and show the layout
 //   node overrides/apply.mjs --check    OK <version> | STALE … (exit 1) | NONE
@@ -19,7 +20,8 @@ import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  LAYOUT, MENU, MENU_FILES, MENU_HUNKS, STAMP_ANCHOR, SUFFIX, TABBAR_ANCHOR, TABBAR_HUNKS,
+  LAYOUT, MENU, MENU_FILES, MENU_HUNKS, SLEEP_MENU_FILES, SLEEP_MENU_HUNKS, SLEEP_TABBAR_HUNKS, STAMP_ANCHOR, SUFFIX,
+  TABBAR_ANCHOR, TABBAR_FILES, TABBAR_HUNKS,
 } from "./patches.mjs";
 
 const REPO = fileURLToPath(new URL("..", import.meta.url));
@@ -264,6 +266,24 @@ function swapBlocks(home, layout, keep) {
   return [...notes, ...addBlocks(home, layout, user.add_blocks ?? {}, bad)];
 }
 
+// What the build adds besides the move row: none, or the Sleep row with the chip when the tab bar is sheet-tabs.
+export function features(home, tabbar) {
+  if (!existsSync(join(home, "mods/sleep-tab/mod.json"))) return {};
+  return { sleep_row: true, sleep_chip: tabbar === "sheet-tabs" };
+}
+
+// Copies our own files (repo path -> file name) into a generated mod; a name the mod already has stops the build.
+function addFiles(mod, files, version) {
+  for (const [from, to] of Object.entries(files)) {
+    if (mod[to]) stop(`${to} is already a file of the generated mod`);
+    let text = readFileSync(join(REPO, from), "utf8");
+    if (to === "move-tab-menu.js") {
+      text = patch(from, text, [{ anchor: STAMP_ANCHOR, replace: `const STAMP = ${JSON.stringify({ version })};` }]);
+    }
+    mod[to] = Buffer.from(text);
+  }
+}
+
 // Everything the build writes, in memory. Nothing is read from or written to the app's state.
 export function build(home, version) {
   if (!existsSync(join(home, "mods/move-tab/mod.json"))) {
@@ -289,21 +309,20 @@ export function build(home, version) {
   const tabbarNodes = holders.filter((h) => h.mod === tabbar);
   if (tabbarNodes.length !== 1) stop(`layouts/${LAYOUT}.json uses ${tabbar} in ${tabbarNodes.length} places, want 1`);
 
-  const menu = cloneMod(MENU, MENU_TO, shippedFiles(home, installed, MENU), MENU_HUNKS, version);
-  for (const [from, to] of Object.entries(MENU_FILES)) {
-    let text = readFileSync(join(REPO, from), "utf8");
-    if (to === "move-tab-menu.js") {
-      text = patch(from, text, [{ anchor: STAMP_ANCHOR, replace: `const STAMP = ${JSON.stringify({ version })};` }]);
-    }
-    menu[to] = Buffer.from(text);
-  }
-  const bar = cloneMod(tabbar, tabbarTo, shippedFiles(home, installed, tabbar), TABBAR_HUNKS, version);
+  const on = features(home, tabbar);
+  const menu = cloneMod(MENU, MENU_TO, shippedFiles(home, installed, MENU), [...MENU_HUNKS, ...(on.sleep_row ? SLEEP_MENU_HUNKS : [])], version);
+  addFiles(menu, { ...MENU_FILES, ...(on.sleep_row ? SLEEP_MENU_FILES : {}) }, version);
+  const bar = cloneMod(tabbar, tabbarTo, shippedFiles(home, installed, tabbar), [...TABBAR_HUNKS, ...(on.sleep_chip ? SLEEP_TABBAR_HUNKS : [])], version);
+  if (on.sleep_chip) addFiles(bar, TABBAR_FILES, version);
 
   tabbarNodes[0].mod = tabbarTo;
   const notes = swapBlocks(home, layout, tabbarNodes[0]);
+  if (on.sleep_row && !on.sleep_chip) notes.push(`the Sleeping chip needs the sheet-tabs tab bar (Herdr 0.1.20); ${tabbar} gets none`);
   layout.cloned_from = { name: LAYOUT, version };
   const meta = {
     version, tabbar, mods: [MENU_TO, tabbarTo], layout: LAYOUT_TO,
+    // Only with a feature on, so a build without sleep-tab stays byte-identical to the builds before it.
+    ...(on.sleep_row ? { features: on } : {}),
     sources: Object.fromEntries([MENU, tabbar, `layout:${LAYOUT}`].map((k) => [k, installed[k]])),
   };
   menu[META] = Buffer.from(JSON.stringify(meta, null, 2) + "\n");
@@ -474,8 +493,13 @@ function runCheck(home) {
   const installed = readJson(join(home, "installed.json")) ?? {};
   const changed = Object.keys(meta.sources).filter((k) => !sameJson(installed[k] ?? null, meta.sources[k]));
   const missing = [...meta.mods.map((n) => `mods/${n}`), `layouts/${LAYOUT_TO}.json`].filter((p) => !existsSync(join(home, p)));
-  if (!changed.length && !missing.length) return console.log(`OK ${meta.version}`);
-  const why = [changed.length && `changed since the build: ${changed.join(", ")}`, missing.length && `missing: ${missing.join(", ")}`];
+  const want = features(home, meta.tabbar);
+  const drift = ["sleep_row", "sleep_chip"].filter((k) => !!want[k] !== !!meta.features?.[k]);
+  if (!changed.length && !missing.length && !drift.length) return console.log(`OK ${meta.version}`);
+  const why = [
+    changed.length && `changed since the build: ${changed.join(", ")}`, missing.length && `missing: ${missing.join(", ")}`,
+    drift.length && `sleep-tab ${want.sleep_row ? "installed" : "removed"} since the build (${drift.join(", ")})`,
+  ];
   console.log(`STALE built for Herdr ${meta.version}; ${why.filter(Boolean).join("; ")}. Run node overrides/apply.mjs`);
   process.exitCode = 1;
 }

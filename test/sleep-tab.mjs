@@ -527,6 +527,34 @@ await test("a right click on a row opens Wake and Remove… for it; Esc closes t
   assert.deepEqual(fake.app.closed, ["o2"]);
 });
 
+await test("the list records when it closed, by its own Esc or by Herdr, so the chip's press that closed it does not reopen it; the sleep popup does not", async () => {
+  const { view } = await slept();
+  assert.equal(fake.app.shared.get(S.CLOSED_KEY), undefined);
+  view.key({ key: "escape" }, cx);
+  assert.equal(fake.app.shared.get(S.CLOSED_KEY), clock.now);
+  clock.now += 5000;
+  view.close();
+  assert.equal(fake.app.shared.get(S.CLOSED_KEY), clock.now, "Herdr's own close call");
+  fake.app.shared.delete(S.CLOSED_KEY);
+  await open(home(), { sleep: "t1" });
+  assert.equal(fake.app.shared.get(S.CLOSED_KEY), undefined);
+});
+
+await test("the probe's wake and remove props act on the preselected row as a double click and a confirmed Remove do", async () => {
+  const hm = home();
+  await open(hm, { sleep: "t1" });
+  const [e] = list().entries;
+  await openList(hm, { space: "s1", select: e.id, wake: true });
+  assert.deepEqual(writes(), ["write", "tab.new", "space.select s1", "tab.select new1", "write"]);
+  assert.deepEqual(list().entries, []);
+  await open(hm, { sleep: "t1" }, world(hm));
+  const [again] = list().entries;
+  await openList(hm, { space: "s1", select: again.id, remove: true });
+  assert.deepEqual(writes(), ["write"]);
+  assert.deepEqual(list().entries, []);
+  assert.ok(!existsSync(`${hm.store}/screens/${again.id}.txt`) && !existsSync(`${hm.store}/convs/${again.id}`));
+});
+
 await test("opening the list deletes screens and copies of entries that are gone, and settles waking entries", async () => {
   const hm = home();
   await open(hm, { sleep: "t1" });
