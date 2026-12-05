@@ -184,5 +184,36 @@ await test("a reopen does not wait for ever while the layout is not ready", asyn
   assert.deepEqual(namesMade(made), ["old"]);
 });
 
+// sleep-tab writes its entry in the same turn as it closes the tab.
+const asleep = (tab, session = null) => fake.app.shared.set("sleep-tab.tabs", { v: 1, rev: 1, entries: [{ id: "sleep0001", tab_id: tab, session }] });
+
+await test("a tab put to sleep is not recorded, whether its terminal ends at once or after the move wait", () => {
+  const h = host();
+  asleep("t2");
+  h.close(2);
+  h.look();
+  assert.deepEqual(h.names(), []);
+  asleep("t1");
+  h.park(1);
+  h.look();
+  clock.now += 2000;
+  h.close(1);
+  h.look();
+  assert.deepEqual(h.names(), []);
+});
+
+await test("a reopen skips a closed tab whose session is asleep and reopens the one before it", async () => {
+  const h = host();
+  const made = withOld();
+  const id = "33333333-2222-4333-8444-555555555555";
+  fake.app.shared.set("reopen-tab.stack", [...fake.app.shared.get("reopen-tab.stack"),
+    { closed_at: 2, space_id: "s2", space_name: "Beta", space_named: true, tab_name: "slept", tab_named: true, folder: "/w/s", resume_argv: ["claude", "--resume", id], panes_total: 1 }]);
+  asleep("t9", id);
+  fake.app.command("reopen");
+  await settled();
+  assert.deepEqual(namesMade(made), ["old"]);
+  assert.deepEqual(h.names(), []);
+});
+
 console.log(failures.length ? `FAIL ${failures.length} of ${passed + failures.length}` : `PASS ${passed} tests`);
 process.exitCode = failures.length ? 1 : 0;

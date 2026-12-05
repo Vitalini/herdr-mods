@@ -14,6 +14,12 @@ const SETTLE_MS = 5000;
 const HOST = { mod: "reopen-tab", kind: "window", key: "reopen-tab", keep: true, frame: "none", width: 2, height: 2, at: { x: 0, y: 0 }, props: { role: "host" } };
 
 const stack = () => (Array.isArray(shared(STACK)) ? shared(STACK) : []);
+// Tab ids and sessions in sleep-tab's list: it writes an entry in the same turn as it closes the tab.
+const asleep = () => {
+  const entries = shared("sleep-tab.tabs")?.entries;
+  const list = Array.isArray(entries) ? entries : [];
+  return { tabs: new Set(list.map((e) => e?.tab_id)), sessions: new Set(list.map((e) => e?.session).filter(Boolean)) };
+};
 const sessionOf = (argv) => {
   const i = Array.isArray(argv) ? argv.indexOf("--resume") : -1;
   return i < 0 ? null : argv[i + 1] ?? null;
@@ -156,6 +162,7 @@ export default class ReopenTab extends View {
       if (!e) return notify({ title: "Nothing to reopen", level: "info" });
       setShared(STACK, s.slice(0, -1));
       const session = sessionOf(e.resume_argv);
+      if (session && asleep().sessions.has(session)) continue;
       if (session) await this.readResume();
       const live = session && panes().some((p) => sessionOf(this.resume.get(p.terminal)?.argv) === session);
       if (live || !e.folder || (await exec("/bin/test", ["-d", e.folder])).code !== 0) continue;
@@ -193,8 +200,9 @@ export default class ReopenTab extends View {
     const snap = snapshot();
     if (!snap) return { closed: [], moved: [] };
     const now = Date.now();
+    const slept = asleep().tabs;
     for (const [id, t] of this.prev ?? []) {
-      if (!snap.has(id)) this.held.push({ at: now, terminals: t.panes.map((p) => p.terminal), entry: this.entry(t) });
+      if (!snap.has(id) && !slept.has(id)) this.held.push({ at: now, terminals: t.panes.map((p) => p.terminal), entry: this.entry(t) });
     }
     this.prev = snap;
     if (!this.held.length && !this.late.length) return { closed: [], moved: [] };
