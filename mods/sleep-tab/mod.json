@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Sleeping tabs",
+  "overlay": { "kind": "popup", "at": "top", "offset": 40, "frame": "none", "width": 880, "height": 0.6 },
+  "palette": [
+    { "title": "Sleeping tabs…", "command": "mod.open", "args": { "name": "sleep-tab" }, "words": "sleep wake sleeping hibernate park" }
+  ]
+}

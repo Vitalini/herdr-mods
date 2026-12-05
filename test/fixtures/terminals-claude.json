@@ -1,0 +1,46 @@
+{
+  "next_id": 9,
+  "terminals": {
+    "t7": {
+      "address": "t7",
+      "argv": ["/bin/zsh", "-l"],
+      "state": "live",
+      "status": { "state": "idle", "app": "claude-code" },
+      "foreground": {
+        "pid": 4242,
+        "name": "2.1.0",
+        "argv": ["claude", "--dangerously-skip-permissions", "--resume", "11111111-2222-4333-8444-555555555555"],
+        "cwd": "/work/acme"
+      },
+      "resume": {
+        "words": {
+          "4100": {
+            "time": 1700000000,
+            "record": {
+              "owner": { "pid": 4100, "start": 1 },
+              "argv": ["/opt/bin/claude", "--resume", "99999999-2222-4333-8444-555555555555"],
+              "reported_cwd": "/work/acme",
+              "gone_since": 1700000500
+            }
+          },
+          "4242": {
+            "time": 1700001000,
+            "record": {
+              "owner": { "pid": 4242, "start": 2 },
+              "argv": ["/opt/bin/claude", "--dangerously-skip-permissions", "--resume", "11111111-2222-4333-8444-555555555555"],
+              "reported_cwd": "/work/acme",
+              "gone_since": null
+            }
+          }
+        }
+      }
+    },
+    "t8": {
+      "address": "t8",
+      "argv": ["/bin/zsh", "-l"],
+      "state": "live",
+      "status": {},
+      "foreground": { "pid": 5000, "name": "zsh", "argv": ["/bin/zsh", "-l"], "cwd": "/work/acme" }
+    }
+  }
+}
