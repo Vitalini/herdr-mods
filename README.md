@@ -78,6 +78,14 @@ Switching the layout closes the kept windows of other mods. After the first buil
 
 The key is the block's `"id"` in the layout. The value is the block's new `content`: `mod`, and `props` if the mod needs them. Each build applies it. Only a block that holds a mod can change, and not the tab bar. If the file is not valid JSON, has a wrong type or an unknown key, names a mod folder that is not installed or a block id that is not found once, the build stops with a message and writes nothing: the layout stays as the last build made it. To undo, delete the entry or the file and run the build again.
 
+**A new block for a mod** (a side panel, or a 0-pixel spot for a mod that only runs) goes in `add_blocks`, keyed by the new block's id:
+
+```json
+{ "add_blocks": { "pr-flow": { "into": "work-body", "after": "sheet-right-margin", "mod": "pr-flow", "px": 356, "padding": [0, 8] } } }
+```
+
+`into` is a row or column of the layout, found once. `after` is one of its children (without it, the block goes last). `px` is the block's width in a row or height in a column. `props` and `padding` are optional. The same rules apply: an id that is already used, a container or child that is not found, or any wrong value stops the build and writes nothing. Hide a panel without a rebuild: `herdr-app do layout.toggle '{"id":"pr-flow"}'`.
+
 ## Uninstall
 
 1. If you built the overrides: `node overrides/apply.mjs --remove`.

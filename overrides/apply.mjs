@@ -168,11 +168,68 @@ function modHolders(node, out = []) {
   return out;
 }
 
-// Optional user file in the Herdr home: {"layout_blocks": {"<block id>": {"mod": "<name>", "props": {…}}}}
-// gives a block of the generated layout to another installed mod (a sidebar mod, for one).
+// Optional user file in the Herdr home, applied at every build:
+//   "layout_blocks": {"<block id>": {"mod": "<name>", "props": {…}}} gives a block of the generated
+//     layout to another installed mod (a sidebar mod, for one);
+//   "add_blocks": {"<new id>": {"into": "<row or column id>", "after": "<child id>", "mod": "<name>",
+//     "props": {…}, "px": 340, "padding": [0, 8]}} adds a mod block ("after" optional: last child).
 // Anything in it that cannot apply stops the build before the first write.
 export const USER_FILE = "herdr-mods.json";
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const NAME = /^[A-Za-z0-9_][\w.-]*$/;
+const isPx = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+
+function nodesIn(n, out = []) {
+  if (Array.isArray(n)) n.forEach((x) => nodesIn(x, out));
+  else if (n && typeof n === "object") {
+    if (typeof n.type === "string" && typeof n.id === "string") out.push(n);
+    Object.values(n).forEach((x) => nodesIn(x, out));
+  }
+  return out;
+}
+
+// The checks every entry shares: an installed mod folder, and props as an object.
+function modContent(home, spec, no) {
+  const { mod, props } = spec;
+  if (typeof mod !== "string" || !NAME.test(mod)) no(`"mod" must be a mod folder name, got ${JSON.stringify(mod)}`);
+  if (props !== undefined && !isObject(props)) no(`"props" must be an object`);
+  if (!existsSync(join(home, "mods", mod, "mod.json"))) no(`no mods/${mod}/mod.json`);
+  return { mod, ...(props ? { props } : {}) };
+}
+
+function addBlocks(home, layout, adds, bad) {
+  if (!isObject(adds)) bad(`"add_blocks" must be an object`);
+  const keys = ["into", "after", "mod", "props", "px", "padding"];
+  const notes = [];
+  for (const [id, spec] of Object.entries(adds)) {
+    const no = (why) => bad(`add_blocks ${JSON.stringify(id)}: ${why}`);
+    if (!NAME.test(id)) no("the block id must be a plain name");
+    if (!isObject(spec)) no(`want {"into": "<row or column id>", "mod": "<mod folder name>", "px": <pixels>}`);
+    const extra = Object.keys(spec).filter((k) => !keys.includes(k));
+    if (extra.length) no(`unknown key ${JSON.stringify(extra[0])}, use ${keys.map((k) => `"${k}"`).join(", ")}`);
+    const content = modContent(home, spec, no);
+    if (!isPx(spec.px)) no(`"px" must be a number of pixels, 0 or more`);
+    const { padding } = spec;
+    if (padding !== undefined && !isPx(padding) && !(Array.isArray(padding) && padding.length === 2 && padding.every(isPx))) {
+      no(`"padding" must be a number or [vertical, horizontal]`);
+    }
+    // Looked up again each time: an earlier entry can add or remove nodes.
+    const nodes = nodesIn(layout);
+    if (nodes.some((n) => n.id === id)) no(`the id is already used in layouts/${LAYOUT}.json`);
+    const into = nodes.filter((n) => n.id === spec.into);
+    if (into.length !== 1) no(`"into" ${JSON.stringify(spec.into)} found ${into.length} times in layouts/${LAYOUT}.json, want 1`);
+    if (!["row", "column"].includes(into[0].type) || !Array.isArray(into[0].children)) no(`"into" must be a row or a column`);
+    const children = into[0].children;
+    let at = children.length;
+    if (spec.after !== undefined) {
+      at = children.findIndex((c) => c?.id === spec.after) + 1;
+      if (at === 0) no(`"after" ${JSON.stringify(spec.after)} is not a child of "${spec.into}"`);
+    }
+    children.splice(at, 0, { id, type: "block", content, size: { px: spec.px }, ...(padding !== undefined ? { padding } : {}) });
+    notes.push(`${USER_FILE}: block "${id}" with mod ${content.mod} added to "${spec.into}"`);
+  }
+  return notes;
+}
 
 function swapBlocks(home, layout, keep) {
   const notes = [];
@@ -186,36 +243,25 @@ function swapBlocks(home, layout, keep) {
     bad(`not JSON (${err.message})`);
   }
   if (!isObject(user)) bad("want a JSON object");
-  const unknown = Object.keys(user).filter((k) => k !== "layout_blocks");
-  if (unknown.length) bad(`unknown key ${JSON.stringify(unknown[0])}, the only key is "layout_blocks"`);
+  const unknown = Object.keys(user).filter((k) => k !== "layout_blocks" && k !== "add_blocks");
+  if (unknown.length) bad(`unknown key ${JSON.stringify(unknown[0])}, the keys are "layout_blocks" and "add_blocks"`);
   const blocks = user.layout_blocks ?? {};
   if (!isObject(blocks)) bad(`"layout_blocks" must be an object`);
-  const blocksIn = (n, out = []) => {
-    if (Array.isArray(n)) n.forEach((x) => blocksIn(x, out));
-    else if (n && typeof n === "object") {
-      if (n.type === "block" && typeof n.id === "string") out.push(n);
-      Object.values(n).forEach((x) => blocksIn(x, out));
-    }
-    return out;
-  };
   for (const [id, spec] of Object.entries(blocks)) {
     const no = (why) => bad(`block ${JSON.stringify(id)}: ${why}`);
     if (!isObject(spec)) no(`want {"mod": "<mod folder name>"}`);
     const extra = Object.keys(spec).filter((k) => k !== "mod" && k !== "props");
     if (extra.length) no(`unknown key ${JSON.stringify(extra[0])}, use "mod" and "props"`);
-    const { mod, props } = spec;
-    if (typeof mod !== "string" || !/^[A-Za-z0-9_][\w.-]*$/.test(mod)) no(`"mod" must be a mod folder name, got ${JSON.stringify(mod)}`);
-    if (props !== undefined && !isObject(props)) no(`"props" must be an object`);
-    if (!existsSync(join(home, "mods", mod, "mod.json"))) no(`no mods/${mod}/mod.json`);
+    const content = modContent(home, spec, no);
     // Looked up again each time: a block inside one swapped earlier is gone.
-    const found = blocksIn(layout).filter((n) => n.id === id);
+    const found = nodesIn(layout).filter((n) => n.type === "block" && n.id === id);
     if (found.length !== 1) no(`found ${found.length} times in layouts/${LAYOUT}.json, want 1`);
     if (typeof found[0].content?.mod !== "string") no("it holds Herdr's own content, not a mod");
     if (modHolders(found[0]).includes(keep)) no("it holds the tab bar this build patches");
-    found[0].content = { mod, ...(props ? { props } : {}) };
-    notes.push(`${USER_FILE}: block "${id}" uses mod ${mod}`);
+    found[0].content = content;
+    notes.push(`${USER_FILE}: block "${id}" uses mod ${content.mod}`);
   }
-  return notes;
+  return [...notes, ...addBlocks(home, layout, user.add_blocks ?? {}, bad)];
 }
 
 // Everything the build writes, in memory. Nothing is read from or written to the app's state.

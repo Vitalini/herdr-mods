@@ -941,6 +941,86 @@ function blockCases(src) {
   });
 }
 
+// herdr-mods.json "add_blocks" puts new mod blocks into a row or column of the generated layout.
+function addCases(src) {
+  const version = src.ownVersion ? null : src.version;
+  const nodes = [];
+  const find = (n) => {
+    if (Array.isArray(n)) n.forEach(find);
+    else if (n && typeof n === "object") {
+      if (typeof n.type === "string" && typeof n.id === "string") nodes.push(n);
+      Object.values(n).forEach(find);
+    }
+  };
+  find(JSON.parse(src.layout));
+  const box = nodes.find((n) => ["row", "column"].includes(n.type) && n.children?.length >= 2 && n.children.every((c) => typeof c.id === "string"));
+  const block = nodes.find((n) => n.type === "block");
+  return test(`[${src.name}] herdr-mods.json adds blocks and keeps them at a rebuild; a bad entry stops the build and changes nothing`, () => {
+    const home = newHome(src);
+    const write = (value) => writeFileSync(join(home, "herdr-mods.json"), typeof value === "string" ? value : JSON.stringify(value));
+    const nodeOf = (id) => {
+      let hit = null;
+      const walk = (n) => {
+        if (Array.isArray(n)) n.forEach(walk);
+        else if (n && typeof n === "object") {
+          if (n.id === id && typeof n.type === "string") hit = n;
+          Object.values(n).forEach(walk);
+        }
+      };
+      walk(JSON.parse(readFileSync(join(home, "layouts/main-move-tab.json"), "utf8")));
+      return hit;
+    };
+    const childIds = () => nodeOf(box.id).children.map((c) => c.id);
+    mkdirSync(join(home, "mods/zz-panel"), { recursive: true });
+    writeFileSync(join(home, "mods/zz-panel/mod.json"), '{"place":"right"}');
+    const panel = { into: box.id, after: box.children[0].id, mod: "zz-panel", props: { poll_seconds: 60 }, px: 340, padding: [0, 8] };
+    const zero = { into: box.id, mod: "zz-panel", px: 0 };
+    write({ add_blocks: { "zz-panel": panel, "zz-zero": zero } });
+
+    const built = apply(home, version);
+    assert.equal(built.code, 0, built.out);
+    assert.ok(built.out.includes(`note: herdr-mods.json: block "zz-panel" with mod zz-panel added to "${box.id}"`), built.out);
+    const shipped = box.children.map((c) => c.id);
+    assert.deepEqual(childIds(), [shipped[0], "zz-panel", ...shipped.slice(1), "zz-zero"]);
+    assert.deepEqual(nodeOf("zz-panel"), { id: "zz-panel", type: "block", content: { mod: "zz-panel", props: { poll_seconds: 60 } }, size: { px: 340 }, padding: [0, 8] });
+    assert.deepEqual(nodeOf("zz-zero"), { id: "zz-zero", type: "block", content: { mod: "zz-panel" }, size: { px: 0 } });
+    assert.equal(apply(home, version, "--check").out, `OK ${src.version}`);
+    assert.match(apply(home, version).out, /unchanged/, "a rebuild keeps the added blocks");
+
+    const entry = (spec, id = "zz-new") => ({ add_blocks: { [id]: spec } });
+    const bad = [
+      [{ add_blocks: [] }, /"add_blocks" must be an object/],
+      [entry(zero, "../x"), /add_blocks "\.\.\/x": the block id must be a plain name/],
+      [entry("zz-panel"), /want \{"into"/],
+      [entry({ ...zero, width: 3 }), /unknown key "width"/],
+      [entry({ ...zero, mod: "zz-missing" }), /no mods\/zz-missing\/mod\.json/],
+      [entry({ ...zero, mod: "../zz-panel" }), /"mod" must be a mod folder name/],
+      [entry({ ...zero, props: [] }), /"props" must be an object/],
+      [entry({ into: box.id, mod: "zz-panel" }), /"px" must be a number of pixels/],
+      [entry({ ...zero, px: -1 }), /"px" must be a number of pixels/],
+      [entry({ ...zero, padding: [1] }), /"padding" must be a number or \[vertical, horizontal\]/],
+      [entry(zero, box.children[0].id), /the id is already used/],
+      [entry({ ...zero, into: "zz-no-such-node" }), /"into" "zz-no-such-node" found 0 times/],
+      [entry({ ...zero, into: block.id }), /"into" must be a row or a column/],
+      [entry({ ...zero, after: "zz-no-such-node" }), /"after" "zz-no-such-node" is not a child/],
+    ];
+    const before = treeHash(home, (rel) => rel !== "herdr-mods.json");
+    for (const [file, why] of bad) {
+      write(file);
+      const r = apply(home, version);
+      assert.equal(r.code, 1, `${JSON.stringify(file)}: ${r.out}`);
+      assert.match(r.out, why);
+      assert.match(r.out, /nothing changed$/);
+      assert.equal(treeHash(home, (rel) => rel !== "herdr-mods.json"), before, `${JSON.stringify(file)} changed the home`);
+    }
+
+    rmSync(join(home, "herdr-mods.json"));
+    const undone = apply(home, version);
+    assert.equal(undone.code, 0, undone.out);
+    assert.deepEqual(childIds(), shipped, "without the file the container is as shipped again");
+  });
+}
+
 const sources = [];
 if (existsSync(join(REAL_HOME, "installed.json"))) sources.push(sourceFromInstalled());
 else skipped.push("installed (no Herdr home)");
@@ -980,6 +1060,7 @@ for (const src of sources) {
   await buildCases(src);
   await failCases(src);
   await blockCases(src);
+  await addCases(src);
 }
 
 const v18 = sources.find((s) => s.name === "v0.1.18");
