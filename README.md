@@ -4,7 +4,7 @@ Mods for [Herdr](https://herdr.dev), the terminal app. Each mod is one folder un
 
 | Mod | What it does | Default key | Docs |
 |---|---|---|---|
-| `move-tab` | Moves the current tab to another space. The program in it keeps running. Optional right-click menu row "Move to space ▸". | `Cmd+Shift+M` | [docs/move-tab.md](docs/move-tab.md) |
+| `move-tab` | Moves the current tab to another space. The program in it keeps running. Optional right-click menu row "Move to space". | `Cmd+Shift+M` | [docs/move-tab.md](docs/move-tab.md) |
 | `reopen-tab` | Reopens the tab you closed last, in the same space and folder. A Claude Code session in it continues with `claude --resume`. | `Cmd+Shift+T` | [docs/reopen-tab.md](docs/reopen-tab.md) |
 | `jira-pane-links` | Cmd-click `/fin`, `/sms` or `/smsc` in the jira-pane status line to type it into that Claude Code prompt. | — | [docs/jira-pane-links.md](docs/jira-pane-links.md) |
 

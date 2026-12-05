@@ -2,13 +2,13 @@
 
 Three small mods for your own Herdr window. `Cmd+Shift+M` moves the current tab to another space, and the program in it keeps running. `Cmd+Shift+T` reopens the tab you closed last, in the same space and folder, and continues its Claude Code session. A Cmd-click on `/fin`, `/sms` or `/smsc` in the jira-pane status line types that command into the Claude Code prompt. Each mod is one folder under `mods/`: take only the ones you want.
 
-![The tab menu with "Move to space ▸" and the list of spaces beside it](preview.png)
+![The tab menu with "Move to space" and the list of spaces beside it, the tab's own space checked](preview.png)
 
 ## What it contains
 
 | Folder | What you get | Brief |
 |---|---|---|
-| `mods/move-tab/` | `Cmd+Shift+M` opens a popup with the other spaces. The tab goes last into the space you pick, with its name; Herdr shows that space. An optional right-click row "Move to space ▸" shows the same list beside the tab menu. | [mods/move-tab/RECIPE.md](mods/move-tab/RECIPE.md) |
+| `mods/move-tab/` | `Cmd+Shift+M` opens a popup with the spaces, the tab's own one checked. The tab goes last into the space you pick, with its name; Herdr shows that space. An optional right-click row "Move to space" shows the same list beside the tab menu. | [mods/move-tab/RECIPE.md](mods/move-tab/RECIPE.md) |
 | `mods/reopen-tab/` | `Cmd+Shift+T` reopens the last closed tab, with its name and folder. For a Claude Code tab it types `claude --resume <session-id>`. It keeps the last 20 closed tabs. | [mods/reopen-tab/RECIPE.md](mods/reopen-tab/RECIPE.md) |
 | `mods/jira-pane-links/` | Cmd-click on `/fin`, `/sms` or `/smsc` in the jira-pane segment types the command into that session's prompt, without Enter. | [docs/jira-pane-links.md](docs/jira-pane-links.md) |
 

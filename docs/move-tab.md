@@ -4,7 +4,7 @@ A [Herdr](https://herdr.dev) mod: `Cmd+Shift+M` moves the tab you are looking at
 
 The tab keeps its name and lands as the last tab of the space you pick. Herdr then shows that space, with the moved tab active.
 
-![The tab menu with "Move to space ▸" and the list of spaces beside it](../mods/move-tab/preview.png)
+![The tab menu with "Move to space" and the list of spaces beside it, the tab's own space checked](../mods/move-tab/preview.png)
 
 Herdr has no built-in way to move a tab to another space yet: `tab.move` only reorders tabs inside one space. The request is open: [herdrdev/herdr-app#192](https://github.com/herdrdev/herdr-app/issues/192).
 
@@ -56,12 +56,12 @@ Note: after any edit, Herdr treats `keys.json` as yours and stops adding new def
 ## Use
 
 1. Press `Cmd+Shift+M`, or open the command palette and run **Move tab to space…**.
-2. The popup lists the other spaces on the same machine, with their tab counts. Type to filter, use Up and Down, press Enter. Esc, or the key again, closes it without a change.
+2. The popup lists the spaces on the same machine, with their tab counts. The tab's own space is in the list with a check mark, and the cursor starts on it; picking it closes the popup and moves nothing. Type to filter, use Up and Down, press Enter. Esc, or the key again, closes it without a change.
 3. If the tab is the only one in its space, the space closes when the tab leaves. The popup asks first: press Enter a second time to move the tab and close the space.
 
 ## Right-click menu (optional)
 
-Right-click a tab: the menu has one more row, **Move to space ▸**. Click it, or rest the pointer on it for 300 ms, and the other spaces on the same machine open beside the menu, level with that row: on the right, or on the left when the window has no room on the right. The tab menu stays as it is. Move the pointer to another row of the menu and the list closes after 180 ms (a diagonal move toward the list does not close it). Click a space and that tab moves there, also when it is not the active tab. Nothing is shown while it moves; only a failure shows a toast. The list shows up to 8 rows; with more spaces, its last row **More…** opens the `Cmd+Shift+M` popup for that tab. Keys: Right or Enter on the row opens the list, Up and Down move in it, Enter picks, Left closes it, Esc closes everything. The same rules apply: a tab with splits is not moved (a toast says why), and the last tab of a space asks first ("Move and close «Space»").
+Right-click a tab: the menu has one more row, **Move to space**, with a chevron on its right. Click it, or rest the pointer on it for 300 ms, and the spaces on the same machine open beside the menu, level with that row: on the right, or on the left when the window has no room on the right. The tab menu stays as it is. The list looks like the **Move to List** submenu of the space-groups sidebar mod: the tab's own space is in its place in the list, with a check mark in place of the folder icon and the highlight on it. A click on it closes the menu and moves nothing. Move the pointer to another row of the menu and the list closes after 180 ms (a diagonal move toward the list does not close it). Click another space and that tab moves there, also when it is not the active tab. Nothing is shown while it moves; only a failure shows a toast. The list shows up to 8 rows; with more spaces, its last row **More…**, under a line, opens the `Cmd+Shift+M` popup for that tab, and the tab's own space keeps a row (it takes the last one when it would fall under **More…**). Keys: Right or Enter on the row opens the list with the cursor on the tab's own space, Up and Down move in it, Enter picks, Left closes it, Esc closes everything. The same rules apply: a tab with splits is not moved (a toast says why), and the last tab of a space asks first ("Move and close «Space»").
 
 Herdr's tab menu is fixed and mods cannot add rows to it yet ([herdrdev/herdr-app#1596](https://github.com/herdrdev/herdr-app/issues/1596)). So a script copies three of Herdr's own installed files under new names, patches them, and switches the window to the copy of the layout:
 
@@ -100,7 +100,7 @@ It rebuilds the copies from the new Herdr files. If it fails with a named anchor
 ### Troubleshooting
 
 - **The tab bar is empty after the switch.** Press `Cmd+Shift+L` (`Ctrl+Shift+L` on Linux) until Herdr's `main` layout shows, or run `node overrides/apply.mjs --remove`. `herdr-app status` names the mod that failed.
-- **No "Move to space ▸" row.** Check that `herdr-app status` shows `"layout": "main-move-tab"`, and that there is another space on the same machine.
+- **No "Move to space" row.** Check that `herdr-app status` shows `"layout": "main-move-tab"`, and that there is another space on the same machine.
 
 ## Check that it works
 
@@ -166,6 +166,10 @@ Herdr runs every terminal in herdr-core, apart from the window. The mod takes th
 ## Status
 
 Tested on Herdr 0.1.18 and 0.1.20 / macOS with the live test. The right-click menu is built and checked on 0.1.20; the live test opens it with the space list beside it (screenshot) and moves the active tab through the same code as a click on a space. Not yet verified: a real right-click, the hover and grace timers and the keys by a person, and the list on the left near the window's right edge.
+
+## Credits
+
+The look of the space list follows the **Move to List** submenu of [AlexJoom/herdr-space-lists](https://github.com/AlexJoom/herdr-space-lists) (`space-groups/menu.js`, Apache-2.0): the current item with a check mark in the accent color in place of its icon, the cursor on it when the list opens, and a line above the last action row.
 
 ## License
 
