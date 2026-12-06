@@ -35,6 +35,7 @@ const STACK_PROBE = join(APP_HOME, "mods", `${PREFIX}-stack`);
 const BACKUP = join(STACK_PROBE, "before.json");
 const DONE = join(STACK_PROBE, "done.json");
 const SINCE = Date.now();
+let first = null;
 // The app's runners keep their records here (Herdr passes its TMPDIR, the same as a terminal's).
 const APP_RECORDS = join(tmpdir(), `herdr-move-tab-${process.getuid()}`);
 const REPO = fileURLToPath(new URL("..", import.meta.url));
@@ -162,6 +163,13 @@ const counts = (d) => ({
   tabs: d.spaces.reduce((n, s) => n + s.tabs.length, 0),
   terminals: d.spaces.reduce((n, s) => n + s.tabs.reduce((m, t) => m + t.terminals.length, 0), 0),
 });
+
+// oh-my-zsh asks at a shell's start when its update is due, in one shell at a time; a key other than y, n or Enter passes that shell on and changes nothing.
+async function passShellQuestion(t) {
+  if (!mine.terminals.has(t)) return;
+  const last = (await sh("hc", ["read", t])).stdout.split("\n").filter((l) => l.trim()).at(-1) ?? "";
+  if (last.startsWith("[oh-my-zsh] Would you like to update?")) await sh("hc", ["keys", t, "x"]);
+}
 
 async function newSpace(name, tab) {
   const r = await sh("herdr-app", ["do", "space.new", JSON.stringify({ name: `${PREFIX}-${name}`, folder: DIR, tab, argv: COUNTER, focus: false })]);
@@ -348,6 +356,9 @@ async function main() {
     writeFileSync(join(PROBE, "main.js"), process.env.LIVE_OLD_PATH ? probe.replace("const OLD = false;", "const OLD = true;") : probe);
     cpSync(join(REPO, "overrides/move-tab-menu.js"), join(PROBE, "move-tab-menu.js"));
     cpSync(join(REPO, "mods/move-tab/move.js"), join(PROBE, "move.js"));
+    // The run's first shell takes such a start question, so the counters of the cases start at once.
+    first = (await newSpace("hold", `${PREFIX}-hold`)).terminal;
+    await sleep(3000);
     const A = await newSpace("A", `${PREFIX}-1`);
     const t2 = await newTab(A.space); // unnamed
     const t3 = await newTab(A.space, `${PREFIX}-3`);
@@ -409,6 +420,7 @@ async function main() {
     check("run", false, e.message);
   } finally {
     cleaning = true;
+    await step("pass the first shell's start question", async () => first && passShellQuestion(first));
     // Close what this run made, put the owner's view back, compare.
     await step("close the test spaces", async () => {
       for (const id of mine.spaces) {

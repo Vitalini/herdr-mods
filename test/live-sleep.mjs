@@ -25,6 +25,7 @@ const COUNTER = ["/bin/sh", "-c", "i=0; while :; do i=$((i+1)); echo zz-tick $i;
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 const REAL = !!process.env.SLEEP_TEST_REAL_CLAUDE;
 const SINCE = Date.now();
+let holder = null;
 
 // Ctrl-C (or SIGTERM, SIGHUP) stops the cases and runs the cleanup; a repeat within 2 s is ignored, since `timeout` can deliver one twice, and a later one exits at once.
 let stopped = null;
@@ -163,6 +164,12 @@ function check(name, ok, detail = "") {
   console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
 }
 
+// oh-my-zsh asks at a shell's start when its update is due; a key other than y, n or Enter passes that shell on and changes nothing.
+async function passShellQuestion(t) {
+  const last = (await screen(t)).split("\n").filter((l) => l.trim()).at(-1) ?? "";
+  if (last.startsWith("[oh-my-zsh] Would you like to update?")) await hcMine(["keys", t, "x"]);
+}
+
 // One step of the probe: it reads IN, writes OUT and closes itself.
 async function probe(params) {
   rmSync(OUT, { force: true });
@@ -188,30 +195,50 @@ ${JSON.stringify(hook)} $$ "$sid"
 while IFS= read -r line; do case $line in */exit*) exit 0 ;; esac; done
 `;
 
-// A space with one tab that runs the fake claude for a made-up session with a conversation file.
-async function fakeSpace(name, tabName, projects) {
+// A tab that runs the fake claude for a made-up session with a conversation file, in `space`, else in a new space `spaceName`.
+async function fakeTab(tabName, projects, { space = null, spaceName = null }) {
   const session = randomUUID();
   const conv = transcriptPath(HOME, realpathSync(DIR), session);
   if (!conv.startsWith(`${projects}/`)) throw new Error(`ABORT: ${conv} is outside ${projects}`);
   mkdirSync(join(conv.slice(0, -".jsonl".length), "tool-results"), { recursive: true });
   writeFileSync(conv, '{"type":"user","message":"zz"}\n{"type":"assistant","message":"PING"}\n');
   writeFileSync(join(conv.slice(0, -".jsonl".length), "tool-results", "zz.txt"), "zz\n");
-  const r = await sh("herdr-app", ["do", "space.new", JSON.stringify({ name: `${PREFIX}-${name}`, folder: DIR, tab: tabName, argv: [join(BIN, "claude"), "--session-id", session], focus: false })]);
-  const out = JSON.parse(r.stdout);
+  const argv = [join(BIN, "claude"), "--session-id", session];
+  const out = space
+    ? { ...(await guarded("tab.new", { space, name: tabName, folder: DIR, argv, focus: false })), space }
+    : JSON.parse((await sh("herdr-app", ["do", "space.new", JSON.stringify({ name: spaceName, folder: DIR, tab: tabName, argv, focus: false })])).stdout);
   mine.spaces.add(out.space);
   mine.terminals.add(out.terminal);
   return { ...out, session, conv };
 }
 
-// Sleeps the tab of `terminal` through the probe; returns that tab and its entry (null when none showed up).
+// Closes the sleep popups the run left open (`overlay.close` with no id closes the top popup), only while one is on top, with nothing but toasts above it.
+async function closeSleepPopups() {
+  for (let i = 0; i < 4; i++) {
+    const open = (await status()).overlays ?? [];
+    const at = open.lastIndexOf("sleep-tab");
+    if (at < 0 || !open.slice(at + 1).every((o) => o === "toast")) return;
+    await run("herdr-app", ["do", "overlay.close", "{}"]);
+    await sleep(300);
+  }
+}
+
+// Sleeps the tab of `terminal` through the probe; returns that tab, its entry (null when none showed up) and, then, what the sleep's checks saw.
 async function sleepTab(terminal) {
   const at = await tabOf(terminal);
-  await probe({ mode: "sleep", tab: at.tab.id });
+  const pid = coreOf(terminal)?.fg?.pid;
+  const seen = await probe({ mode: "sleep", tab: at.tab.id });
   const e = await until(async () => {
     const found = entries()?.find((x) => x.tab_id === at.tab.id);
     return found && !(await tabOf(terminal)) ? found : null;
   });
   if (e) mine.entries.add(e.id);
+  else {
+    const children = pid ? (await run("pgrep", ["-l", "-P", String(pid)]).catch(() => ({ stdout: "" }))).stdout.trim() : "";
+    const term = seen.terminals?.[0] ?? {};
+    console.log(`no entry for ${at.tab.name}: status ${JSON.stringify(term.status)}, report ${JSON.stringify(term.report)}, children [${children}], overlays ${JSON.stringify((await status()).overlays)}`);
+    await closeSleepPopups();
+  }
   return { at, e };
 }
 
@@ -264,7 +291,10 @@ async function sleepAndWake(A, start) {
     `tab ${woke?.name}, last ${last === woke?.id}, shown ${shown.space === A.space}, selected ${shown.tab === woke?.id}`);
   if (!woke) return;
   const t = woke.terminals[0].terminal;
-  const resumed = await until(async () => (await screen(t)).includes(`resumed ${A.session}`), 8000, 200);
+  const resumed = await until(async () => {
+    await passShellQuestion(t);
+    return (await screen(t)).includes(`resumed ${A.session}`);
+  }, 10000, 300);
   check("wake: the resume command ran in the new tab", resumed, (await screen(t)).split("\n").slice(0, 4).join(" | "));
   check("wake: the deleted conversation is back, with its tool results, marked changed now",
     existsSync(A.conv) && existsSync(join(A.conv.slice(0, -".jsonl".length), "tool-results", "zz.txt")) && Date.now() - statSync(A.conv).mtimeMs < 60000);
@@ -289,6 +319,8 @@ async function lastTabAndRemove(B) {
   await probe({ mode: "list", space: B.space, select: e.id, remove: true });
   check("remove: the entry, its screen and its copy are gone; the conversation stays", (await until(() => gone(e.id), 5000)) && existsSync(B.conv));
   check("remove: the chip of its space is gone", (await chipCount(B.space)) === 0);
+  // A remove leaves the list open, as it does for a person.
+  await closeSleepPopups();
 }
 
 // Real Claude Code, one short prompt on the cheapest model: sleep, then wake into the same session.
@@ -300,11 +332,13 @@ async function realClaude(start) {
   mine.spaces.add(C.space);
   mine.terminals.add(C.terminal);
   const replied = await until(async () => {
+    await passShellQuestion(C.terminal);
     const text = await screen(C.terminal);
     // Claude Code asks once whether to trust a new folder; Enter takes its first answer, "Yes, proceed".
     if (/trust/i.test(text) && /proceed/i.test(text)) await hcMine(["keys", C.terminal, "enter"]);
     const c = coreOf(C.terminal);
-    return text.includes("Reply with the word PING only") && /^\W*PING\W*$/m.test(text) && c?.records.length > 0 && /idle|done/.test(c.state ?? "");
+    // The reply line can start with a time stamp: "⏺ [12-05 19:27:32] PING".
+    return text.includes("Reply with the word PING only") && /^⏺.*\bPING\W*$/m.test(text) && c?.records.length > 0 && /idle|done/.test(c.state ?? "");
   }, 120000, 1500);
   check("real Claude: answered the prompt and reported its session", replied,
     `state ${coreOf(C.terminal)?.state}, records ${coreOf(C.terminal)?.records.length}: ${(await screen(C.terminal)).split("\n").filter((l) => l.trim()).slice(0, 12).join(" | ")}`);
@@ -316,7 +350,8 @@ async function realClaude(start) {
   check("real Claude: woke into a tab with the old name", woke?.name === at.tab.name);
   if (!woke) return;
   const t = woke.terminals[0].terminal;
-  const same = await until(() => {
+  const same = await until(async () => {
+    await passShellQuestion(t);
     const c = coreOf(t);
     return reported(t, e.session) && sessionOf(c?.fg?.argv ?? []) === e.session;
   }, 30000, 500);
@@ -372,13 +407,20 @@ async function main() {
     mkdirSync(BIN, { recursive: true });
     writeFileSync(join(BIN, "claude"), fake(join(REPO, "extras/claude-code/hc-resume-report.sh")));
     chmodSync(join(BIN, "claude"), 0o755);
-    const A = await fakeSpace("A", `${PREFIX}-1`, projects);
-    const two = await guarded("tab.new", { space: A.space, name: `${PREFIX}-2`, folder: DIR, argv: COUNTER, focus: false });
-    mine.terminals.add(two.terminal);
-    const B = await fakeSpace("B", `${PREFIX}-b`, projects);
+    // The run's first shell is a plain counter, so a question a shell asks at its start (oh-my-zsh asks in one shell at a time) lands there.
+    const first = JSON.parse((await sh("herdr-app", ["do", "space.new", JSON.stringify({ name: `${PREFIX}-A`, folder: DIR, tab: `${PREFIX}-2`, argv: COUNTER, focus: false })])).stdout);
+    mine.spaces.add(first.space);
+    mine.terminals.add(first.terminal);
+    holder = first.terminal;
+    await sleep(3000);
+    const A = await fakeTab(`${PREFIX}-1`, projects, { space: first.space });
+    const B = await fakeTab(`${PREFIX}-b`, projects, { spaceName: `${PREFIX}-B` });
     // The login shell of Herdr's launcher can take a while to start the fake.
     await sleep(15000);
-    const ready = await until(() => [A, B].every((x) => reported(x.terminal, x.session)), 45000, 500);
+    const ready = await until(async () => {
+      for (const x of [A, B]) if (!reported(x.terminal, x.session)) await passShellQuestion(x.terminal);
+      return [A, B].every((x) => reported(x.terminal, x.session));
+    }, 45000, 500);
     const stuck = await Promise.all([A, B].filter((x) => !reported(x.terminal, x.session)).map(async (x) => `${x.terminal}: ${(await screen(x.terminal)).split("\n").filter((l) => l.trim()).slice(-4).join(" | ")}`));
     check("the fake Claude tabs reported their sessions to the core", ready, stuck.join("; "));
     if (!ready) throw new Error("the fake Claude did not start");
@@ -390,6 +432,9 @@ async function main() {
     check("run", false, e.message);
   } finally {
     cleaning = true;
+    // A key that answers nothing lets the first shell go on and frees oh-my-zsh's lock, so the person's next shell asks as before.
+    await step("pass the first shell's start question", async () => holder && passShellQuestion(holder));
+    await sleep(1000);
     await step("close the test spaces", async () => {
       for (const id of mine.spaces) {
         if (await spaceOf(id)) await guarded("space.close", { id, confirmed: true }).catch((e) => check(`close ${id}`, false, e.message));
@@ -401,12 +446,7 @@ async function main() {
         if ((await json("hc", ["get", t, "--json"]).catch(() => ({}))).state === "live") await run("hc", ["kill", t]).catch(() => {});
       }
     });
-    // `overlay.close` with no id closes the top popup: only when that is a sleep popup, with nothing but toasts above it.
-    await step("close a sleep popup left open", async () => {
-      const open = (await status()).overlays ?? [];
-      const at = open.lastIndexOf("sleep-tab");
-      if (at >= 0 && open.slice(at + 1).every((o) => o === "toast")) await run("herdr-app", ["do", "overlay.close", "{}"]);
-    });
+    await step("close the sleep popups left open", closeSleepPopups);
     await putBackSelection(start);
     // The closes above reach the reopen-tab stack within the tracker's wait; then put both lists back.
     await sleep(3000);
