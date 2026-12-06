@@ -1,7 +1,4 @@
-// The "Sleep" row of Herdr's tab right-click menu. With the sleep-tab mod installed,
-// overrides/apply.mjs copies this file and mods/sleep-tab/sleep.js into the generated menu mod,
-// which adds sleepItems() to its tab items, sleepIcon() to its icons, and calls chooseSleep()
-// in its choose() before it runs a row as a command.
+// The "Sleep" row of Herdr's tab right-click menu, copied into the generated menu by overrides/apply.mjs when the sleep-tab mod is installed.
 
 import { spaces, panes, props, openOverlay, closeOverlay } from "herdr";
 import { ICON, MOD, isClaudePane, sleepSpec } from "./sleep.js";

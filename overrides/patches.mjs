@@ -86,8 +86,7 @@ export const SLEEP_MENU_HUNKS = [
   },
 ];
 
-// With sleep-tab installed and the sheet-tabs tab bar (Herdr 0.1.20): the "Sleeping N" chip,
-// pinned after the spacer, outside the scrolling tabs, left of Files and Changes.
+// With sleep-tab installed and the sheet-tabs tab bar (Herdr 0.1.20): the "Sleeping N" chip.
 export const SLEEP_TABBAR_HUNKS = [
   {
     name: "import the Sleeping chip",
