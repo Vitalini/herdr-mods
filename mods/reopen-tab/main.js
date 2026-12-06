@@ -216,10 +216,10 @@ export default class ReopenTab extends View {
       moved.push(h.entry);
       return false;
     });
-    // A tab put to sleep and woken again before this look: its session runs in another live terminal.
+    // A tab put to sleep and woken again before this look: sleep-tab's wake command runs its session in another live terminal.
     const runsElsewhere = (h) => {
       const session = sessionOf(h.entry.resume_argv);
-      return !!session && all.some((t) => !h.terminals.includes(t.address) && (sessionOf(t.argv) === session || sessionOf(t.foreground?.argv) === session));
+      return !!session && all.some((t) => !h.terminals.includes(t.address) && Array.isArray(t.argv) && t.argv.includes("sleep-tab-wake") && sessionOf(t.argv) === session);
     };
     this.held = this.held.filter((h) => {
       if (h.terminals.some((a) => shown.has(a))) return false;

@@ -222,6 +222,17 @@ await test("a tab put to sleep and woken before the tracker looked is not record
   assert.deepEqual(h.names(), ["one"]);
 });
 
+await test("a closed tab is recorded when the same session also runs in a tab that sleep-tab did not wake", () => {
+  const h = host();
+  const id = "66666666-2222-4333-8444-555555555555";
+  h.view.resume.set("term2", { argv: ["claude", "--resume", id], cwd: "/w/2" });
+  fake.app.terminals.push({ address: "term9", state: "live", argv: ["/bin/zsh", "-lic", '"$@"; exec "$0" -li', "/bin/zsh", "claude", "--resume", id],
+    foreground: { argv: ["claude", "--resume", id] } });
+  h.close(2);
+  h.look();
+  assert.deepEqual(h.names(), ["two"]);
+});
+
 await test("a reopen skips a closed tab whose session is asleep and reopens the one before it", async () => {
   const h = host();
   const made = withOld();
