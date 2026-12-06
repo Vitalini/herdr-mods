@@ -301,6 +301,13 @@ await test("no record and no pid file: the card offers a shell tab; Cancel chang
   assert.equal(list(), undefined);
   assert.ok(!existsSync(`${hm.store}/screens/${id}.txt`), "the prepared screen is deleted");
   view = await open(hm, { sleep: "t1" }, w());
+  const shut = view.prep.entry.id;
+  // Herdr closes the popup itself on a press outside the card.
+  view.close();
+  await settled();
+  assert.deepEqual(writes(), []);
+  assert.ok(!existsSync(`${hm.store}/screens/${shut}.txt`), "a card closed by Herdr deletes its prepared screen too");
+  view = await open(hm, { sleep: "t1" }, w());
   fake.findClick(view.render(cx).node, "Sleep as shell tab")(null, cx);
   await settled();
   assert.deepEqual(writes(), ["write", "tab.close t1"]);

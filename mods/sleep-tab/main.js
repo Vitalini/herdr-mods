@@ -50,6 +50,9 @@ export default class SleepTab extends View {
   // Herdr also calls this when it closes the popup itself (a press outside, Esc).
   close() {
     if (this.mode === "list") setShared(S.CLOSED_KEY, Date.now());
+    // A sleep closed at its card (a press outside) deletes the screen and copy it prepared, as Cancel does.
+    if (this.prep) store.remove(this.prep.entry.id);
+    this.prep = null;
     const id = props()?.overlay;
     if (id) closeOverlay(id);
   }
@@ -128,6 +131,7 @@ export default class SleepTab extends View {
 
   abandon(entry, body) {
     if (body) notify({ title: "Sleep", body, level: "info" });
+    this.prep = null;
     store.remove(entry.id);
     this.close();
   }
