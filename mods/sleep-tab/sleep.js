@@ -194,20 +194,23 @@ export function wakeState(entry, check, now) {
   return { ok: true, note: null };
 }
 
-// `sh -c WAKE sleep-tab-wake <copy> <transcript> <argv...>` restores a deleted conversation from the copy, marks it changed now so Claude's cleanup keeps it, drops the copy and starts the argv.
+// `sh -c WAKE sleep-tab-wake <copy> <transcript> <argv...>` restores a deleted conversation from the copy, marks it changed now so Claude's cleanup keeps it, drops the copy only when all of it is back, and starts the argv.
 export const WAKE = String.raw`c=$1 t=$2
 shift 2
+back=1
 if [ -n "$t" ] && [ -f "$c/conv.jsonl" ]; then
   (
     umask 077
     clone() { rm -rf "$2"; cp -cR "$1" "$2" 2>/dev/null && return; rm -rf "$2"; cp -R "$1" "$2"; }
-    [ -f "$t" ] || { mkdir -p "$(dirname "$t")" && clone "$c/conv.jsonl" "$t.sleep-tab" && mv "$t.sleep-tab" "$t"; }
+    [ -f "$t" ] || { mkdir -p "$(dirname "$t")" && clone "$c/conv.jsonl" "$t.sleep-tab" && mv "$t.sleep-tab" "$t"; } || exit 1
     r=$(dirname "$t")/$(basename "$t" .jsonl)/tool-results
     [ ! -d "$c/tool-results" ] || [ -d "$r" ] || { mkdir -p "$(dirname "$r")" && clone "$c/tool-results" "$r" && find "$r" -exec touch {} +; }
-  )
+  ) || back=
 fi
-if [ -n "$t" ] && [ -f "$t" ]; then
-  touch "$t"
+if [ -n "$t" ] && [ -f "$t" ]; then touch "$t"; fi
+if [ -z "$back" ]; then
+  echo "sleep-tab: the conversation could not be put back in full; its copy stays in $c" >&2
+elif [ -n "$t" ] && [ -f "$t" ]; then
   rm -rf "$c"
 fi
 exec "$@"`;

@@ -629,6 +629,22 @@ await test("wake puts back a conversation Claude Code deleted, with a fresh time
   assert.ok(!readdirSync(realpathSync(hm.conv + "/..")).some((f) => f.endsWith(".sleep-tab")));
 });
 
+await test("wake keeps the copy and says where it is when part of the conversation cannot be put back, and still starts the command", async () => {
+  const hm = home();
+  await open(hm, { sleep: "t1" });
+  const [e] = list().entries;
+  const folder = hm.conv.slice(0, -".jsonl".length);
+  rmSync(hm.conv);
+  rmSync(folder, { recursive: true });
+  // A file where the tool-results folder must go makes that part of the restore fail.
+  writeFileSync(folder, "x");
+  const r = await wake(hm, e);
+  assert.equal(r.stdout, "resumed\n");
+  assert.ok(existsSync(hm.conv), "the conversation itself is back");
+  assert.ok(existsSync(`${hm.store}/convs/${e.id}/tool-results/out.txt`), "the copy stays");
+  assert.match(r.stderr, new RegExp(`copy stays in ${hm.store}/convs/${e.id}`));
+});
+
 await test("wake of a conversation that is still there only marks it as changed now and drops the copy", async () => {
   const hm = home();
   await open(hm, { sleep: "t1" });
