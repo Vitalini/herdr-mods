@@ -12,7 +12,10 @@ plopoyop/herdr-agent-sleep (commit 056075e): the check for shell children of
 the Claude Code process (mods/sleep-tab/claude.js).
 Copyright (c) 2026 Clément Hubert
 
-Both are distributed under this license:
+mods/sleep-tab/moon.svg is the Lucide "moon" icon, under the ISC License in
+mods/sleep-tab/LICENSE-Lucide.txt.
+
+Both MIT projects are distributed under this license:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -78,7 +78,7 @@ The mod protects sleeping tabs from this:
 - Reads the app's spaces, panes and terminals through the mod API, herdr-core's `~/.local/state/herdr-core/default/terminals.json` (the resume report of the Claude process), `~/.claude/sessions/<pid>.json`, and checks that `~/.claude/projects/*/<session>.jsonl` exists.
 - Runs `hc read` (the screen of the tab being put to sleep), `/bin/sh` scripts with `pgrep`, `cp`, `mv`, `rm` and `touch`, and `herdr-app` commands through the mod API (`tab.close`, `tab.new`, `space.select`, `tab.select`).
 - Stores the list in Herdr's shared state, key `sleep-tab.tabs` (`~/.config/herdr-app/shared.json`), and in `~/.config/herdr-app/sleep-tab/` (folder mode 700, files 600): `screens/<entry>.txt` (the last screen, at most 16 KB), `convs/<entry>/` (the conversation copy) and `tabs-<n>.json` (the newest five copies of the list). If `shared.json` is lost, the next sleep or list open restores the list from the newest copy and says so.
-- The list is never cut or emptied by the mod. Only a wake or a remove takes an entry off it. Screens can hold client text: they stay only in that folder and go with their entry.
+- The list is never cut or emptied by the mod. Only a wake or a remove takes an entry off it. Screens can hold client text: they stay only in that folder and go with their entry. Files without an entry (a sleep that did not finish, a copy a wake could not put back) are deleted at a list open once they are a day old.
 - No network.
 
 ## Limits
@@ -94,6 +94,7 @@ The mod protects sleeping tabs from this:
 
 - **No Sleep row or no chip.** Run `node overrides/apply.mjs --check`. `STALE … sleep-tab installed since the build` means the build ran before the mod was copied: run `node overrides/apply.mjs`. Also check that `herdr-app status` shows `"layout": "main-move-tab"`.
 - **"The list of sleeping tabs cannot be read".** The shared key holds something the mod does not know. Nothing was written over it. The copies are in `~/.config/herdr-app/sleep-tab/tabs-*.json`.
+- **`sleep-tab: the conversation could not be put back in full` in a woken tab.** Claude Code had deleted the conversation and the copy could not be written back. The copy stays in the folder the message names for at least a day: copy its `conv.jsonl` to `~/.claude/projects/<folder>/<session>.jsonl` and its `tool-results/` to `~/.claude/projects/<folder>/<session>/tool-results/`, then run `claude --resume <session>`.
 - **A sleep or list popup stays open.** Press Esc, or run `herdr-app do overlay.close '{}'`.
 - **After a Herdr upgrade.** Run `node overrides/apply.mjs` again, and `herdr-app check ~/.config/herdr-app/mods/sleep-tab`.
 
