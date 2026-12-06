@@ -207,7 +207,8 @@ export default class ReopenTab extends View {
     this.prev = snap;
     if (!this.held.length && !this.late.length) return { closed: [], moved: [] };
     const shown = new Set(panes().map((p) => p.terminal));
-    const live = new Set(terminals().map((t) => t.address));
+    const all = terminals();
+    const live = new Set(all.map((t) => t.address));
     const closed = [];
     const moved = [];
     this.late = this.late.filter((h) => {
@@ -215,11 +216,16 @@ export default class ReopenTab extends View {
       moved.push(h.entry);
       return false;
     });
+    // A tab put to sleep and woken again before this look: its session runs in another live terminal.
+    const runsElsewhere = (h) => {
+      const session = sessionOf(h.entry.resume_argv);
+      return !!session && all.some((t) => !h.terminals.includes(t.address) && (sessionOf(t.argv) === session || sessionOf(t.foreground?.argv) === session));
+    };
     this.held = this.held.filter((h) => {
       if (h.terminals.some((a) => shown.has(a))) return false;
       const running = h.terminals.some((a) => live.has(a));
       if (now - h.at < MOVE_WAIT_MS && running) return true;
-      if (h.entry.folder) {
+      if (h.entry.folder && !runsElsewhere(h)) {
         closed.push(h.entry);
         if (running) this.late.push(h);
       }

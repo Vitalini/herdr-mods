@@ -57,6 +57,7 @@ function host() {
   const look = () => view.render(cx);
   look();
   return {
+    view,
     look,
     later(ms, fn) { due.push({ at: clock.now + ms, fn }); },
     // The tab goes; its terminal keeps running without a pane (terminal.park).
@@ -200,6 +201,25 @@ await test("a tab put to sleep is not recorded, whether its terminal ends at onc
   h.close(1);
   h.look();
   assert.deepEqual(h.names(), []);
+});
+
+await test("a tab put to sleep and woken before the tracker looked is not recorded: its session runs in the woken tab", () => {
+  const h = host();
+  const id = "44444444-2222-4333-8444-555555555555";
+  const other = "55555555-2222-4333-8444-555555555555";
+  h.view.resume.set("term2", { argv: ["claude", "--resume", id], cwd: "/w/2" });
+  h.close(2);
+  fake.app.terminals.push({ address: "term9", state: "live", argv: ["/bin/zsh", "-lic", '"$@"; exec "$0" -li', "/bin/zsh", "/bin/sh", "-c", "wake", "sleep-tab-wake", "/c", "/t", "claude", "--resume", id] });
+  h.look();
+  assert.deepEqual(h.names(), []);
+  // A closed tab whose session runs nowhere else is recorded, also while its own terminal, which names that session, is ending.
+  h.view.resume.set("term1", { argv: ["claude", "--resume", other], cwd: "/w/1" });
+  fake.app.terminals.find((x) => x.address === "term1").foreground = { argv: ["claude", "--resume", other] };
+  h.park(1);
+  h.look();
+  clock.now += 2000;
+  h.look();
+  assert.deepEqual(h.names(), ["one"]);
 });
 
 await test("a reopen skips a closed tab whose session is asleep and reopens the one before it", async () => {
