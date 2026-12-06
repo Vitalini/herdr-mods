@@ -581,17 +581,22 @@ await test("the probe's wake and remove props act on the preselected row as a do
   assert.ok(!existsSync(`${hm.store}/screens/${again.id}.txt`) && !existsSync(`${hm.store}/convs/${again.id}`));
 });
 
-await test("opening the list deletes screens and copies of entries that are gone, and settles waking entries", async () => {
+await test("opening the list deletes screens and copies of entries that are gone once they are a day old, and settles waking entries", async () => {
   const hm = home();
   await open(hm, { sleep: "t1" });
   const [e] = list().entries;
   mkdirSync(`${hm.store}/convs/oldentry01`, { recursive: true });
   writeFileSync(`${hm.store}/screens/oldentry01.txt`, "x");
   writeFileSync(`${hm.store}/screens/${e.id}.txt.tmp`, "x");
+  const old = new Date(Date.UTC(2026, 0, 1));
+  for (const f of ["convs/oldentry01", "screens/oldentry01.txt", `screens/${e.id}.txt.tmp`]) utimesSync(`${hm.store}/${f}`, old, old);
+  // A sleep that waits for its commit has its files, but no entry yet.
+  mkdirSync(`${hm.store}/convs/newentry01`, { recursive: true });
+  writeFileSync(`${hm.store}/screens/newentry01.txt`, "x");
   fake.app.shared.set(S.KEY, S.withEntry(list(), entry(2, { session: OTHER, waking_at: clock.now - 16000 })));
   await openList(hm, { space: "s1" });
-  assert.deepEqual(readdirSync(`${hm.store}/screens`), [`${e.id}.txt`]);
-  assert.deepEqual(readdirSync(`${hm.store}/convs`), [e.id]);
+  assert.deepEqual(readdirSync(`${hm.store}/screens`).sort(), [`${e.id}.txt`, "newentry01.txt"].sort());
+  assert.deepEqual(readdirSync(`${hm.store}/convs`).sort(), [e.id, "newentry01"].sort());
   assert.equal(list().entries.find((x) => x.id === "entry0002").waking_at, null);
 });
 

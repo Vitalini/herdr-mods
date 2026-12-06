@@ -43,6 +43,7 @@ sweep)
     [ -e "$f" ] || continue
     n=$(basename "$f" .txt)
     for id; do [ "$n" = "$id" ] && continue 2; done
+    [ -z "$(find "$f" -prune -mtime -1)" ] || continue
     rm -rf "$f"
   done
   ;;
@@ -67,6 +68,7 @@ export async function keep(id, screen, transcript) {
 // These start a process and return at once: it finishes even when the popup closes.
 export const remove = (id, screenOnly = false) => isEntryId(id) && quiet(sh(screenOnly ? "unscreen" : "remove", id));
 export const snapshot = (list) => quiet(sh("snapshot", String(list.rev), JSON.stringify(list)));
+// Files of entries not in `ids` go once they are a day old: a sleep still waiting for its commit, or a copy a wake could not put back, has none yet.
 export const sweep = (ids) => quiet(sh("sweep", ...ids.filter(isEntryId)));
 
 export async function newest() {
