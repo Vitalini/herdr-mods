@@ -146,7 +146,6 @@ export default class SleepTab extends View {
     this.broken = false;
     this.checks = new Map();
     this.screens = new Map();
-    this.origin = cx.mouse_position?.() ?? null;
     this.input = InputState.new({ placeholder: "Search sleeping tabs…" });
     this.input.on("change", (_e, cx) => {
       this.filter = this.input.value();
@@ -351,11 +350,9 @@ export default class SleepTab extends View {
     if (this.mode !== "list") return root;
     const panels = [this.listPanel(t, cx), this.selected && this.entry(this.selected) && this.preview(t, cx)].filter(Boolean);
     if (this.sample) panels.push(this.card(t));
-    // The chip sits at the right edge, so a popup at the pointer slides left and the list goes right, under the chip.
-    const zoom = Number(settings().zoom) || 1;
-    const view = cx.viewport_size?.();
-    const right = this.scope !== null && this.origin && view && (this.origin.x + 8) / zoom + LIST_W + GAP + PREVIEW_W > view.width / zoom;
-    return root.when(!!right, (el) => el.justify_end()).children(right ? panels.reverse() : panels);
+    // The chip is pinned at the right end of the tab row, so its popup slides left against the window's edge: the list goes right, under the chip.
+    const right = this.scope !== null;
+    return root.when(right, (el) => el.justify_end()).children(right ? panels.reverse() : panels);
   }
 
   card(t) {
@@ -434,7 +431,7 @@ export default class SleepTab extends View {
   preview(t, cx) {
     const e = this.entry(this.selected);
     const state = this.waking?.id === e.id ? { ok: false, reason: "Waking…" } : S.wakeState(e, this.checks.get(e.id), Date.now());
-    const home = S.homeSpace(e, spaces());
+    const own = S.homeSpace(e, spaces());
     const screen = this.screens.get(e.id);
     const meta = (k, v) => h_flex().gap(8).child(div().w(56).flex_none().text_color(t.dim).child(k))
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(v));
@@ -444,13 +441,13 @@ export default class SleepTab extends View {
       .on_mouse_down("left", stop)
       .child(div().text_size(15).font_semibold().truncate().text_color(t.foreground).child(e.tab_name))
       .when(!!e.title && e.title !== e.tab_name, (el) => el.child(div().truncate().text_color(t.muted).child(e.title)))
-      .child(meta("Folder", e.folder ?? "unknown"))
-      .child(meta("Space", home ? home.name : `${e.space_name} (closed)`))
+      .child(meta("Folder", S.tilde(e.folder, home()) ?? "unknown"))
+      .child(meta("Space", own ? own.name : `${e.space_name} (closed)`))
       .child(meta("Asleep", S.age(Date.now() - e.slept_at)))
       .when(!!say, (el) => el.child(div().text_color(state.ok ? t.muted : t.blocked).child(say)))
-      .child(v_flex().id("sl-screen").flex_1().min_h(0).overflow_hidden().p(8).rounded(7).bg(t.background).opacity(0.7)
+      .child(v_flex().id("sl-screen").flex_1().min_h(0).overflow_hidden().justify_end().p(8).rounded(7).bg(t.background).opacity(0.7)
         .font_family(settings().font_family ?? "Geist Mono").text_size(11).text_color(t.muted)
-        .children(lines.map((l) => div().whitespace_nowrap().overflow_hidden().child(l || " "))))
+        .children(lines.map((l) => div().whitespace_nowrap().child(l || " "))))
       .child(h_flex().gap(8).justify_end()
         .child(button(t, "sl-remove", "Remove…", false, false, (cx) => { this.removing = e.id; cx.notify(); }))
         .child(button(t, "sl-wake", "Wake", true, !state.ok, (cx) => this.wake(e.id, cx))));
@@ -467,7 +464,7 @@ export default class SleepTab extends View {
     Object.assign(this, {
       mode: "list", scope: null, sample: { v: 1, rev: 1, entries }, selected: first.id, filter: "", menu: first.id, removing: second.id,
       waking: null, broken: false, checks: new Map([[first.id, { folder: true, conv: true, copy: true }]]),
-      screens: new Map([[first.id, "❯ done\n"]]), origin: null, input: InputState.new({ placeholder: "Search sleeping tabs…" }),
+      screens: new Map([[first.id, "❯ done\n"]]), input: InputState.new({ placeholder: "Search sleeping tabs…" }),
       prep: { entry: first, reasons: ["working", "unverified"] },
     });
   }

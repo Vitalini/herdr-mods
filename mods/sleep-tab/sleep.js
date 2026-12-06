@@ -171,6 +171,9 @@ export function filterBy(entries, text, spaceName = (e) => e.space_name) {
   return entries.filter((e) => [e.tab_name, e.title, e.folder, spaceName(e)].some((v) => String(v ?? "").toLowerCase().includes(f)));
 }
 
+// A folder under the home folder as ~/…, shorter in the preview.
+export const tilde = (folder, homeDir) => (folder && homeDir && folder.startsWith(`${homeDir}/`) ? `~${folder.slice(homeDir.length)}` : folder);
+
 export function age(ms) {
   const m = Math.floor(ms / 60000);
   if (m < 1) return "now";

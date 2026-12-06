@@ -407,6 +407,13 @@ async function slept(hm = home()) {
   return { hm, e, view };
 }
 
+await test("the preview shows a folder under the home folder as ~/…, any other folder as it is", () => {
+  assert.equal(S.tilde("/home/dana/work/acme", "/home/dana"), "~/work/acme");
+  assert.equal(S.tilde("/home/danaother/x", "/home/dana"), "/home/danaother/x");
+  assert.equal(S.tilde("/srv/acme", "/home/dana"), "/srv/acme");
+  assert.equal(S.tilde(null, "/home/dana"), null);
+});
+
 await test("a single click only selects; a double click wakes into a new last tab of its space, then selects it and drops the entry", async () => {
   const { hm, e, view } = await slept();
   const row = () => fake.findRow(view.render(cx).node, "ACME-142 checkout");
@@ -510,7 +517,7 @@ await test("Remove asks first, then deletes the entry, its screen and its copy",
   fake.findClick(view.render(cx).node, "Remove…")(null, cx);
   assert.match(text(view), /Remove «ACME-142 checkout»\? Its conversation stays in Claude Code/);
   assert.equal(list().entries.length, 1);
-  fake.findClick(view.render(cx).node, "Remove")(null, cx);
+  fake.nodesOf(view.render(cx).node).find((n) => n.click && fake.textOf(n).trim() === "Remove").click(null, cx);
   await settled();
   assert.deepEqual(list().entries, []);
   assert.ok(!existsSync(`${hm.store}/screens/${e.id}.txt`) && !existsSync(`${hm.store}/convs/${e.id}`));
@@ -525,6 +532,17 @@ await test("a right click on a row opens Wake and Remove… for it; Esc closes t
   assert.deepEqual(fake.app.closed, []);
   view.key({ key: "escape" }, cx);
   assert.deepEqual(fake.app.closed, ["o2"]);
+});
+
+await test("the list of a space, opened from the chip at the right end of the tab row, has its list on the right; the list of all spaces on the left", async () => {
+  const { hm, e } = await slept();
+  const words = (node) => fake.textOf(node);
+  const spaceList = (await openList(hm, { space: "s1", select: e.id })).render(cx).node.kids;
+  assert.match(words(spaceList.at(-1)), /Sleeping in «Acme»/);
+  assert.match(words(spaceList[0]), /Folder ~\/work\/acme/);
+  const all = (await openList(hm, { select: e.id })).render(cx).node.kids;
+  assert.match(words(all[0]), /Sleeping tabs/);
+  assert.match(words(all.at(-1)), /Folder/);
 });
 
 await test("the list records when it closed, by its own Esc or by Herdr, so the chip's press that closed it does not reopen it; the sleep popup does not", async () => {
