@@ -131,6 +131,7 @@ The hook does nothing outside Herdr: it exits when `OSC7577_TOKEN` is not set. H
 - A running Claude turn and its background agents are lost. The session continues from its last saved state.
 - The tab's position in the space is not restored.
 - Only this computer's spaces. Tabs on other machines are not recorded.
+- A tab put to sleep with [`sleep-tab`](sleep-tab.md) is not recorded, also when it wakes before the tracker looks. `Cmd+Shift+T` skips a session that is asleep or open in another tab.
 - A tab moved to another space is not recorded: its terminal shows up in a tab again. The tracker waits 1.5 s for that. A slower move is recorded first and taken off the stack again when its terminal shows up in a tab. A reopen during a move waits up to 5 s for the move to land.
 
 ## Troubleshooting
