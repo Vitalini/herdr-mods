@@ -37,12 +37,13 @@ export const parseJson = (text) => {
   }
 };
 
-// The list to write to: the shared one, else a backup with entries when the shared one is missing or unreadable, else null so nothing writes over an unreadable list.
+// The list to write to: the shared one, else the backup when the shared one is missing (an empty backup too, so new revs stay above the kept ones) or unreadable with entries in the backup, else null so nothing writes over an unreadable list.
 export function recover(value, snapshotText) {
   const shared = readList(value).list;
   if (shared && value != null) return { list: shared, restored: 0 };
-  const snap = readList(parseJson(snapshotText)).list;
-  if (snapshotText && snap?.entries.length) return { list: snap, restored: snap.entries.length };
+  const parsed = parseJson(snapshotText);
+  const snap = parsed ? readList(parsed).list : null;
+  if (snap && (snap.entries.length || value == null)) return { list: snap, restored: snap.entries.length };
   return { list: value == null ? shared : null, restored: 0 };
 }
 

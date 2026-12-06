@@ -101,6 +101,14 @@ await test("a lost list comes back from the newest backup; an unreadable one wit
   assert.deepEqual(S.recover(listOf([entry(9)]), snap).list.entries.map((e) => e.id), ["entry0009"]);
 });
 
+await test("a lost list with only an empty backup goes on from that backup's rev, so its own backups are not pruned as the oldest", () => {
+  const empty = JSON.stringify(listOf([], 40));
+  assert.deepEqual(S.recover(null, empty), { list: listOf([], 40), restored: 0 });
+  assert.equal(S.withEntry(S.recover(null, empty).list, entry(1)).rev, 41);
+  assert.deepEqual(S.recover(null, "not json"), { list: listOf([], 0), restored: 0 });
+  assert.deepEqual(S.recover({ v: 2 }, empty), { list: null, restored: 0 }, "an unreadable list is still never written over");
+});
+
 const spacesAB = () => [
   { id: "s1", name: "Acme", named: true, machine: null, folder: "", tabs: [{ id: "t1", name: "one", named: true }] },
   { id: "s2", name: "Globex", named: true, machine: null, folder: "", tabs: [{ id: "t3", name: "three", named: true }] },
