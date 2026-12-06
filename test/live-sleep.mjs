@@ -343,6 +343,13 @@ async function realClaude(start) {
   check("real Claude: answered the prompt and reported its session", replied,
     `state ${coreOf(C.terminal)?.state}, records ${coreOf(C.terminal)?.records.length}: ${(await screen(C.terminal)).split("\n").filter((l) => l.trim()).slice(0, 12).join(" | ")}`);
   if (!replied) return;
+  // Claude Code can report working again for a while after its reply, and a working session asks before it sleeps.
+  let calm = 0;
+  const settled = await until(async () => {
+    calm = /idle|done/.test(coreOf(C.terminal)?.state ?? "") ? calm + 1 : 0;
+    return calm >= 5;
+  }, 120000, 1000);
+  console.log(`real Claude: idle for 5 s at +${Date.now() - SINCE} ms (${settled ? "settled" : `still ${coreOf(C.terminal)?.state}`})`);
   const { at, e } = await sleepTab(C.terminal);
   check("real Claude: sleeps at once with a verified session", e?.resume_argv && e.session, e ? `${e.source} ${e.session}` : "no entry");
   if (!e) return;
