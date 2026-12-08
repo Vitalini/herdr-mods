@@ -40,7 +40,7 @@ The labels, colors and width are the same as plain text. Without this mod, or ou
    herdr-app check ~/.config/herdr-app/mods/jira-pane-links
    ```
 
-3. The first time Herdr loads the mod on a personal layout, it adds `"jira-pane-links"` to that layout's `link_handlers`. No key is needed.
+3. The first time Herdr loads the mod on a personal layout, it adds `"jira-pane-links"` to that layout's `link_handlers`. No key is needed. Herdr does this only once, so on the generated `main-move-tab` layout `node overrides/apply.mjs` adds every installed mod with link rules again at each build.
 
 4. Reload the Claude Code session, so jira-pane sees the mod and draws the links.
 
@@ -74,7 +74,7 @@ It checks the allowlist and the handler offline, against a fake `herdr` module. 
 ## Uninstall
 
 1. Delete `~/.config/herdr-app/mods/jira-pane-links/`.
-2. Remove `"jira-pane-links"` from the `link_handlers` of your layout in `~/.config/herdr-app/layouts/`.
+2. Remove `"jira-pane-links"` from the `link_handlers` of your layout in `~/.config/herdr-app/layouts/`. On the generated `main-move-tab` layout, run `node overrides/apply.mjs` instead: it drops the name of a mod that is gone.
 
 jira-pane then draws plain text again after its next reload.
 

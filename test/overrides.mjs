@@ -1317,6 +1317,37 @@ for (const src of sources) {
   });
 }
 
+// Herdr adds a link mod to a layout only once (seen.json), so every build must carry "link_handlers" itself.
+for (const src of sources) {
+  await test(`[${src.name}] the build keeps link_handlers: installed link mods, the previous build's order, bad input stops`, () => {
+    const home = newHome(src);
+    const linkMod = (name, json) => {
+      mkdirSync(join(home, "mods", name), { recursive: true });
+      writeFileSync(join(home, "mods", name, "mod.json"), typeof json === "string" ? json : JSON.stringify(json));
+    };
+    const linksOf = (out) => JSON.parse(out.layout).link_handlers;
+    assert.equal(linksOf(build(home, src.version)), undefined, "no link mod: no key");
+
+    linkMod("zz-links-b", { place: "none", link_handlers: [{ kind: "url", pattern: "^zz-b:" }] });
+    linkMod("zz-links-a", { place: "none", link_handlers: [{ kind: "url", pattern: "^zz-a:" }] });
+    linkMod("zz-plain", { place: "none", link_handlers: [] });
+    assert.deepEqual(linksOf(build(home, src.version)), ["zz-links-a", "zz-links-b"]);
+
+    // The previous build's order (and a name whose mod is gone) as Herdr or the owner left it.
+    const prev = { ...JSON.parse(src.layout), cloned_from: { name: "main", version: src.version }, link_handlers: ["zz-gone", "zz-links-b"] };
+    writeFileSync(join(home, "layouts/main-move-tab.json"), JSON.stringify(prev));
+    assert.deepEqual(linksOf(build(home, src.version)), ["zz-links-b", "zz-links-a"]);
+
+    writeFileSync(join(home, "layouts/main-move-tab.json"), JSON.stringify({ ...prev, link_handlers: "zz-links-b" }));
+    assert.throws(() => build(home, src.version), /"link_handlers" must be a list of mod names/);
+    writeFileSync(join(home, "layouts/main-move-tab.json"), JSON.stringify(prev));
+    linkMod("zz-bad", { link_handlers: { kind: "url" } });
+    assert.throws(() => build(home, src.version), /mods\/zz-bad\/mod\.json: "link_handlers" must be a list of rules/);
+    linkMod("zz-bad", "{ not json");
+    assert.throws(() => build(home, src.version), /mods\/zz-bad\/mod\.json: not JSON/);
+  });
+}
+
 for (const src of sources) {
   if (!BINS[src.version]) {
     skipped.push(`${src.name} (no herdr-app ${src.version} binary to check its mods)`);

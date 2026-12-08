@@ -284,7 +284,44 @@ function addFiles(mod, files, version) {
   }
 }
 
-// Everything the build writes, in memory. Nothing is read from or written to the app's state.
+// Herdr adds a mod with link rules (mod.json "link_handlers") to a personal layout's root
+// "link_handlers" once, then records "links:<mod>" in seen.json and never adds it again
+// (AGENTS.md, "Terminal link handlers"). Each build writes the layout anew from the shipped one,
+// so the list is carried here: the previous build's order first (the shipped one's on a first
+// build), then every installed mod with link rules not yet in it. A name whose mod is gone drops out.
+function linkHandlers(home, layout) {
+  const has = (name) => existsSync(join(home, "mods", name, "mod.json"));
+  let base = layout.link_handlers ?? [];
+  const oldPath = layoutFile(home);
+  if (existsSync(oldPath)) {
+    let old;
+    try {
+      old = JSON.parse(readFileSync(oldPath, "utf8").replace(/^﻿/, ""));
+    } catch (err) {
+      stop(`layouts/${LAYOUT_TO}.json: not JSON (${err.message}); move it away, then run this again`);
+    }
+    // A layout this script did not make is refused before any write (refuseForeign).
+    if (old?.cloned_from && old.link_handlers !== undefined) base = old.link_handlers;
+  }
+  if (!Array.isArray(base) || !base.every((n) => typeof n === "string")) {
+    stop(`layouts/${LAYOUT_TO}.json: "link_handlers" must be a list of mod names`);
+  }
+  const declared = readdirSync(join(home, "mods")).sort().filter((name) => {
+    const path = join(home, "mods", name, "mod.json");
+    if (name.startsWith(".") || !existsSync(path)) return false;
+    let rules;
+    try {
+      rules = JSON.parse(readFileSync(path, "utf8").replace(/^﻿/, "")).link_handlers;
+    } catch (err) {
+      stop(`mods/${name}/mod.json: not JSON (${err.message})`);
+    }
+    if (rules !== undefined && !Array.isArray(rules)) stop(`mods/${name}/mod.json: "link_handlers" must be a list of rules`);
+    return !!rules?.length;
+  });
+  return [...new Set([...base.filter(has), ...declared])];
+}
+
+// Everything the build writes, in memory. Of the app's state it reads only the previous build's layout.
 export function build(home, version) {
   if (!existsSync(join(home, "mods/move-tab/mod.json"))) {
     stop(`mods/move-tab is not installed in ${home}; install the move-tab mod first (see README)`);
@@ -318,6 +355,11 @@ export function build(home, version) {
   tabbarNodes[0].mod = tabbarTo;
   const notes = swapBlocks(home, layout, tabbarNodes[0]);
   if (on.sleep_row && !on.sleep_chip) notes.push(`the Sleeping chip needs the sheet-tabs tab bar (Herdr 0.1.20); ${tabbar} gets none`);
+  const links = linkHandlers(home, layout);
+  // Only with a link mod, so a build without one stays byte-identical to the builds before it.
+  if (links.length) layout.link_handlers = links;
+  else delete layout.link_handlers;
+  if (links.length) notes.push(`link handlers: ${links.join(", ")}`);
   layout.cloned_from = { name: LAYOUT, version };
   const meta = {
     version, tabbar, mods: [MENU_TO, tabbarTo], layout: LAYOUT_TO,
