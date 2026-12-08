@@ -62,7 +62,7 @@ In the popup:
 - More than 100 characters: a red `N/100` shows and Save is off.
 - Esc or Cancel closes without a change. If the tab closed meanwhile, a toast says "That tab is gone."
 
-The shown name is the one the tab bar draws: the name you set, else the first agent pane's title, else the first pane's title, cleaned the way Herdr 0.1.20's tab bar cleans it. `rename.js` keeps a copy of that code; `test/rename-prefill.mjs` fails if the installed tab bar changes it.
+The shown name is the one the tab bar draws: the name you set; else the agent pane's live title when it tells something; else the program's name, or "Terminal". The title is cleaned the way Herdr 0.1.20's tab bar cleans it. `rename.js` keeps a copy of that code; `test/rename-prefill.mjs` fails if the installed tab bar changes it.
 
 ## Test
 

@@ -96,7 +96,6 @@ The key is the block's `"id"` in the layout. The value is the block's new `conte
 2. Delete the mod folder, for example `~/.config/herdr-app/mods/move-tab/`.
 3. Remove the mod's line from `~/.config/herdr-app/keys.json`.
    For `rename-prefill`, put `cmd-r` and `f2` back to `tab.rename` and run `node overrides/apply.mjs` after deleting its folder.
-   For `rename-prefill`, put `cmd-r` and `f2` back to `tab.rename` and run `node overrides/apply.mjs` after deleting its folder.
    For `sleep-tab`, wake or remove the tabs you still need first, and run `node overrides/apply.mjs` after deleting its folder: see [docs/sleep-tab.md](docs/sleep-tab.md#uninstall). For `jira-pane-links`, remove `"jira-pane-links"` from the layout's `link_handlers` instead (on `main-move-tab`, run `node overrides/apply.mjs` after deleting its folder).
 4. For `reopen-tab`, also remove the Claude Code hook: see [docs/reopen-tab.md](docs/reopen-tab.md#uninstall).
 
