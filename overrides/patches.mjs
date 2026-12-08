@@ -105,10 +105,43 @@ export const SLEEP_TABBAR_HUNKS = [
   },
 ];
 
+// With the rename-prefill mod installed: the Rename rows and a double-click on a tab open it, applied after the move and Sleep hunks.
+export const RENAME_MENU_HUNKS = [
+  {
+    name: "import the rename opener",
+    anchor: 'from "./move-tab-menu.js";',
+    replace: 'from "./move-tab-menu.js";\nimport { chooseRename } from "./rename-open.js";',
+  },
+  {
+    name: "the Rename rows open the rename popup",
+    anchor: "if (!chooseOnce(this)) return;",
+    replace: "if (!chooseOnce(this)) return;\n    if (chooseRename(items(props(), this.git)[i])) return;",
+  },
+  {
+    name: "the Rename row shows the key of the rename popup",
+    anchor: "function shortcut(name, args) {",
+    replace: 'function shortcut(name, args) {\n  if (name === "tab.rename") return shortcut("mod.open", { name: "rename-prefill" });',
+  },
+];
+
+export const RENAME_TABBAR_HUNKS = [
+  {
+    name: "import the rename opener",
+    anchor: 'import { View, div, svg, image } from "gpui-kit";',
+    replace: 'import { View, div, svg, image } from "gpui-kit";\nimport { openRename } from "./rename-open.js";',
+  },
+  {
+    name: "a double-click on a tab opens the rename popup",
+    anchor: 'if (e.click_count === 2) run("tab.rename", { id: c.id });',
+    replace: 'if (e.click_count === 2) openRename("tab", c.id);',
+  },
+];
+
 // Our own files, copied into the generated menu and tab bar (repo path -> file name there).
 export const MENU_FILES = { "overrides/move-tab-menu.js": "move-tab-menu.js", "mods/move-tab/move.js": "move.js" };
 export const SLEEP_MENU_FILES = { "overrides/sleep-tab-menu.js": "sleep-tab-menu.js", "mods/sleep-tab/sleep.js": "sleep.js" };
 export const TABBAR_FILES = { "overrides/sleep-tab-bar.js": "sleep-tab-bar.js", "mods/sleep-tab/sleep.js": "sleep.js" };
+export const RENAME_FILES = { "overrides/rename-open.js": "rename-open.js" };
 
 // The line of move-tab-menu.js that the build replaces with the version it built for.
 export const STAMP_ANCHOR = "const STAMP = null;";

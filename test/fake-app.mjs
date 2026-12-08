@@ -64,6 +64,11 @@ export const settings = () => ({ zoom: app.zoom });
 export const home = () => app.home;
 export const appHome = () => `${app.home}/.config/herdr-app`;
 export const machines = () => [{ name: null, layout: "ready" }];
+// Key bindings as `keys()` gives them ({ section, keys, action }), set by a test in `app.keys`.
+export const keys = () => app.keys ?? [];
+export const window = () => ({ platform: "macos" });
+export const layout = () => null;
+export const layoutOptions = () => ({});
 export const readTextFile = (path) => readFile(path, "utf8").catch(() => null);
 // The next key command: a test sends it with `app.command("reopen")`.
 export const nextCommand = () => new Promise((resolve) => { app.command = resolve; });
@@ -110,6 +115,11 @@ export const nodesOf = (node) => [node, ...node.kids.flatMap(nodesOf)];
 
 export class View {}
 export const div = element;
+export const image = (path) => { const el = element(); el.node.icon = path; return el; };
+const handle = () => new Proxy({}, { get: () => () => null });
+export const ScrollHandle = { new: handle };
+export const Scrollbar = { new: () => element() };
+export const Button = { new: () => element() };
 export const svg = (path) => { const el = element(); el.node.icon = path; return el; };
 export const v_flex = element;
 export const h_flex = element;

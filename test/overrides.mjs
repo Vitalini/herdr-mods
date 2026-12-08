@@ -17,7 +17,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { menuEntries, RUNNER, runnerArgs } from "../mods/move-tab/move.js";
 import { build, fnv, layoutFingerprints } from "../overrides/apply.mjs";
-import { MENU_HUNKS, SLEEP_MENU_HUNKS, SLEEP_TABBAR_HUNKS, TABBAR_ANCHOR } from "../overrides/patches.mjs";
+import { MENU_HUNKS, RENAME_MENU_HUNKS, RENAME_TABBAR_HUNKS, SLEEP_MENU_HUNKS, SLEEP_TABBAR_HUNKS, TABBAR_ANCHOR } from "../overrides/patches.mjs";
 import * as fake from "./fake-app.mjs";
 
 const FAKE = new URL("./fake-app.mjs", import.meta.url).href;
@@ -776,6 +776,23 @@ await test("a click on the chip opens the list of its space beside it, but not r
   assert.deepEqual(fake.app.overlays, [SL.listSpec("s1")]);
 });
 
+// ---- the rename popup's openers ----
+
+const renameOpen = await import("../overrides/rename-open.js");
+
+await test("the Rename rows close the menu and open rename-prefill for that tab or space; other rows are left to the menu", () => {
+  fake.reset({ ...world(), props: { overlay: "o1" } });
+  assert.equal(renameOpen.chooseRename(["Close", "tab.close", { id: "t2" }]), false);
+  assert.equal(renameOpen.chooseRename(undefined), false);
+  assert.deepEqual([fake.app.closed, fake.app.overlays], [[], []]);
+  assert.equal(renameOpen.chooseRename(["Rename", "tab.rename", { id: "t2" }]), true);
+  assert.equal(renameOpen.chooseRename(["Rename", "space.rename", { id: "s1" }]), true);
+  assert.deepEqual(fake.app.closed, ["o1", "o1"]);
+  assert.deepEqual(fake.app.overlays, [renameOpen.renameSpec("tab", "t2"), renameOpen.renameSpec("space", "s1")]);
+  assert.deepEqual(renameOpen.renameSpec("tab", "t2"), { mod: "rename-prefill", kind: "popup", width: 380, height: 200, props: { kind: "tab", id: "t2" } });
+  assert.deepEqual(fake.app.log, [], "no tab.rename or space.rename runs");
+});
+
 // ---- overrides/apply.mjs in temporary homes ----
 
 const APPLY = join(REPO, "overrides/apply.mjs");
@@ -1265,6 +1282,106 @@ function sleepCases(src) {
   ]);
 }
 
+const installRename = (home) => cpSync(join(REPO, "mods/rename-prefill"), join(home, "mods/rename-prefill"), { recursive: true });
+
+// The generated menu and tab bar, loaded from a home under the fake app.
+async function generatedMenu(home, tag) {
+  const { default: Menu } = await import(`${join(home, "mods/menu-move-tab/main.js")}?${tag}`);
+  fake.reset({ ...world(), focused: { space: "s1", tab: "t2" }, props: { overlay: "o1", tab: "tab", target: { id: "t2", space: "s1" } } });
+  const cx = { focus_handle: () => ({ focus() {} }), spawn() {}, timer: { after: () => ({ cancel() {} }) }, notify() {}, stop_propagation() {} };
+  const menu = new Menu();
+  menu.init(fake.app.props, cx);
+  return { menu, cx };
+}
+
+// With rename-prefill installed: the Rename rows and a double-click open it, the features in overrides.json, and --check tracking it.
+function renameCases(src) {
+  const version = src.ownVersion ? null : src.version;
+  const tabbar = tabbarOf(src);
+  const clone = `${tabbar}-move-tab`;
+  const read = (home, path) => readFileSync(join(home, path), "utf8");
+  return Promise.all([
+    test(`[${src.name}] rename-prefill: the Rename rows and a double-click open it; --check follows it; without it the build is byte-identical`, async () => {
+      const home = newHome(src);
+      const plain = apply(home, version);
+      assert.equal(plain.code, 0, plain.out);
+      const before = generated(home);
+      for (const dir of ["mods/menu-move-tab", `mods/${clone}`]) {
+        for (const f of readdirSync(join(home, dir))) assert.ok(!readFileSync(join(home, dir, f)).toString().includes("rename-prefill"), `${dir}/${f}`);
+      }
+      assert.equal(JSON.parse(read(home, "mods/menu-move-tab/overrides.json")).features, undefined);
+
+      installRename(home);
+      const stale = apply(home, version, "--check");
+      assert.equal(stale.code, 1);
+      assert.match(stale.out, /^STALE .*rename-prefill installed since the build \(rename\)\. Run/);
+      const built = apply(home, version);
+      assert.equal(built.code, 0, built.out);
+      const menuJs = read(home, "mods/menu-move-tab/main.js");
+      for (const h of RENAME_MENU_HUNKS) assert.ok(once(menuJs, h.replace), `menu: ${h.name}`);
+      const barJs = read(home, `mods/${clone}/main.js`);
+      for (const h of RENAME_TABBAR_HUNKS) assert.ok(once(barJs, h.replace), `tab bar: ${h.name}`);
+      assert.ok(!barJs.includes('run("tab.rename"'), "the tab bar runs no tab.rename");
+      for (const dir of ["mods/menu-move-tab", `mods/${clone}`]) assert.equal(read(home, `${dir}/rename-open.js`), read(REPO, "overrides/rename-open.js"));
+      assert.deepEqual(JSON.parse(read(home, "mods/menu-move-tab/overrides.json")).features, { rename: true });
+      assert.equal(apply(home, version, "--check").out, `OK ${src.version}`);
+
+      // The generated menu: Rename opens the popup and runs nothing; its hint is the popup's key; Close still runs.
+      const { menu, cx } = await generatedMenu(home, `${src.name}-rename`);
+      fake.app.keys = [{ section: "global", keys: "cmd-r", action: "mod.open:rename-prefill" }, { section: "global", keys: "cmd-w", action: "tab.close" }];
+      const panel = menu.menuPanel(cx).node;
+      assert.match(fake.textOf(fake.findRow(panel, "Rename")).trim(), /^Rename ⌘R$/);
+      fake.findClick(panel, "Rename")(null, cx);
+      assert.deepEqual(fake.app.overlays, [renameOpen.renameSpec("tab", "t2")]);
+      assert.deepEqual(fake.app.closed, ["o1"]);
+      assert.deepEqual(fake.app.log.filter(([kind]) => kind === "run"), [], "no tab.rename runs");
+      const again = await generatedMenu(home, `${src.name}-close`);
+      fake.findClick(again.menu.menuPanel(again.cx).node, "Close")(null, again.cx);
+      assert.ok(fake.app.log.some(([kind, name]) => kind === "run" && name === "tab.close"), JSON.stringify(fake.app.log));
+      assert.deepEqual(fake.app.overlays, []);
+
+      rmSync(join(home, "mods/rename-prefill"), { recursive: true });
+      assert.match(apply(home, version, "--check").out, /^STALE .*rename-prefill removed since the build \(rename\)/);
+      assert.equal(apply(home, version).code, 0);
+      assert.equal(generated(home), before, "removed again: the build is byte for byte the one without rename-prefill");
+    }),
+    test(`[${src.name}] rename-prefill with sleep-tab: both rows work; --check names both mods in one line`, async () => {
+      const home = newHome(src);
+      assert.equal(apply(home, version).code, 0);
+      installSleep(home);
+      installRename(home);
+      const stale = apply(home, version, "--check").out;
+      assert.match(stale, /sleep-tab installed since the build \(sleep_row, sleep_chip\); rename-prefill installed since the build \(rename\)/);
+      const built = apply(home, version);
+      assert.equal(built.code, 0, built.out);
+      assert.deepEqual(JSON.parse(read(home, "mods/menu-move-tab/overrides.json")).features, { sleep_row: true, sleep_chip: tabbar === "sheet-tabs", rename: true });
+      const menuJs = read(home, "mods/menu-move-tab/main.js");
+      for (const h of [...SLEEP_MENU_HUNKS, ...RENAME_MENU_HUNKS]) assert.ok(once(menuJs, h.anchor), `menu: ${h.name}`);
+      assert.ok(menuJs.includes("chooseRename(items(props(), this.git)[i])) return;\n    if (chooseSleep("), "rename is checked, then sleep");
+      for (const f of ["rename-open.js", "sleep-tab-menu.js", "sleep.js"]) assert.ok(existsSync(join(home, "mods/menu-move-tab", f)), f);
+      if (tabbar === "sheet-tabs") for (const f of ["rename-open.js", "sleep-tab-bar.js"]) assert.ok(existsSync(join(home, `mods/${clone}`, f)), f);
+      assert.equal(apply(home, version, "--check").out, `OK ${src.version}`);
+    }),
+    test(`[${src.name}] a missing double-click anchor stops the build and changes nothing`, () => {
+      const home = newHome(src);
+      installRename(home);
+      const anchor = RENAME_TABBAR_HUNKS[1].anchor;
+      const path = join(home, "mods", tabbar, "main.js");
+      const text = readFileSync(path, "utf8").replace(anchor, 'if (e.click_count >= 2) run("tab.rename", { id: c.id });');
+      writeFileSync(path, text);
+      const installed = JSON.parse(readFileSync(join(home, "installed.json"), "utf8"));
+      installed[tabbar]["main.js"] = fnv(Buffer.from(text));
+      writeFileSync(join(home, "installed.json"), JSON.stringify(installed, null, 2));
+      const before = treeHash(home);
+      const r = apply(home, version);
+      assert.equal(r.code, 1);
+      assert.ok(r.out.includes(`anchor ${JSON.stringify(anchor)} found 0 times, want 1`), r.out);
+      assert.match(r.out, /nothing changed$/);
+      assert.equal(treeHash(home), before);
+    }),
+  ]);
+}
+
 const sources = [];
 if (existsSync(join(REAL_HOME, "installed.json"))) sources.push(sourceFromInstalled());
 else skipped.push("installed (no Herdr home)");
@@ -1295,8 +1412,12 @@ for (const src of sources.filter((s) => s.name.startsWith("v"))) {
     for (const h of MENU_HUNKS) assert.ok(once(menuJs, h.anchor), `menu: ${h.name}`);
     for (const h of MENU_HUNKS) menuJs = menuJs.replace(h.anchor, () => h.replace);
     for (const h of SLEEP_MENU_HUNKS) assert.ok(once(menuJs, h.anchor), `menu: ${h.name}`);
+    for (const h of RENAME_MENU_HUNKS) assert.ok(once(menuJs, h.anchor), `menu: ${h.name}`);
+    for (const h of SLEEP_MENU_HUNKS) menuJs = menuJs.replace(h.anchor, () => h.replace);
+    for (const h of RENAME_MENU_HUNKS) assert.ok(once(menuJs, h.anchor), `menu after the Sleep hunks: ${h.name}`);
     const barJs = src.files[`mods/${tabbarOf(src)}/main.js`].toString();
     assert.ok(once(barJs, TABBAR_ANCHOR), "tab bar");
+    for (const h of RENAME_TABBAR_HUNKS) assert.ok(once(barJs, h.anchor), `tab bar: ${h.name}`);
     if (tabbarOf(src) === "sheet-tabs") for (const h of SLEEP_TABBAR_HUNKS) assert.ok(once(barJs, h.anchor), `tab bar: ${h.name}`);
   });
 }
@@ -1314,6 +1435,27 @@ for (const src of sources) {
     assert.equal(!!bar["sleep-tab-bar.js"], chipped);
     assert.equal(bar["main.js"].toString().includes("sleepChip"), chipped);
     assert.equal(out.notes.some((n) => n.includes("the Sleeping chip needs the sheet-tabs tab bar")), !chipped, out.notes.join("; "));
+  });
+}
+
+// In memory, also for 0.1.18's `tabs` tab bar: rename-prefill gets every hunk and its opener in both mods, with and without sleep-tab;
+// the double-click of the generated tab bar opens the popup.
+for (const src of sources) {
+  await test(`[${src.name}] with rename-prefill the build patches the menu and the tab bar, with and without sleep-tab`, async () => {
+    for (const sleep of [false, true]) {
+      const home = newHome(src);
+      installRename(home);
+      if (sleep) installSleep(home);
+      const out = build(home, src.version);
+      const chipped = tabbarOf(src) === "sheet-tabs";
+      assert.deepEqual(out.meta.features, sleep ? { sleep_row: true, sleep_chip: chipped, rename: true } : { rename: true });
+      const menu = out.mods["menu-move-tab"];
+      const bar = out.mods[`${tabbarOf(src)}-move-tab`];
+      for (const h of RENAME_MENU_HUNKS) assert.ok(once(menu["main.js"].toString(), h.replace), `menu: ${h.name}`);
+      for (const h of RENAME_TABBAR_HUNKS) assert.ok(once(bar["main.js"].toString(), h.replace), `tab bar: ${h.name}`);
+      assert.ok(menu["rename-open.js"] && bar["rename-open.js"]);
+      assert.equal(!!bar["sleep-tab-bar.js"], sleep && chipped);
+    }
   });
 }
 
@@ -1358,6 +1500,7 @@ for (const src of sources) {
   await blockCases(src);
   await addCases(src);
   if (tabbarOf(src) === "sheet-tabs") await sleepCases(src);
+  await renameCases(src);
 }
 
 const v18 = sources.find((s) => s.name === "v0.1.18");

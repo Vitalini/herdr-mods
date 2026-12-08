@@ -20,7 +20,7 @@ import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  LAYOUT, MENU, MENU_FILES, MENU_HUNKS, SLEEP_MENU_FILES, SLEEP_MENU_HUNKS, SLEEP_TABBAR_HUNKS, STAMP_ANCHOR, SUFFIX,
+  LAYOUT, MENU, MENU_FILES, MENU_HUNKS, RENAME_FILES, RENAME_MENU_HUNKS, RENAME_TABBAR_HUNKS, SLEEP_MENU_FILES, SLEEP_MENU_HUNKS, SLEEP_TABBAR_HUNKS, STAMP_ANCHOR, SUFFIX,
   TABBAR_ANCHOR, TABBAR_FILES, TABBAR_HUNKS,
 } from "./patches.mjs";
 
@@ -266,10 +266,13 @@ function swapBlocks(home, layout, keep) {
   return [...notes, ...addBlocks(home, layout, user.add_blocks ?? {}, bad)];
 }
 
-// What the build adds besides the move row: none, or the Sleep row with the chip when the tab bar is sheet-tabs.
+// What the build adds besides the move row: the Sleep row with the chip when the tab bar is sheet-tabs, and the rename popup's openers.
 export function features(home, tabbar) {
-  if (!existsSync(join(home, "mods/sleep-tab/mod.json"))) return {};
-  return { sleep_row: true, sleep_chip: tabbar === "sheet-tabs" };
+  const has = (mod) => existsSync(join(home, "mods", mod, "mod.json"));
+  return {
+    ...(has("sleep-tab") ? { sleep_row: true, sleep_chip: tabbar === "sheet-tabs" } : {}),
+    ...(has("rename-prefill") ? { rename: true } : {}),
+  };
 }
 
 // Copies our own files (repo path -> file name) into a generated mod; a name the mod already has stops the build.
@@ -347,10 +350,12 @@ export function build(home, version) {
   if (tabbarNodes.length !== 1) stop(`layouts/${LAYOUT}.json uses ${tabbar} in ${tabbarNodes.length} places, want 1`);
 
   const on = features(home, tabbar);
-  const menu = cloneMod(MENU, MENU_TO, shippedFiles(home, installed, MENU), [...MENU_HUNKS, ...(on.sleep_row ? SLEEP_MENU_HUNKS : [])], version);
-  addFiles(menu, { ...MENU_FILES, ...(on.sleep_row ? SLEEP_MENU_FILES : {}) }, version);
-  const bar = cloneMod(tabbar, tabbarTo, shippedFiles(home, installed, tabbar), [...TABBAR_HUNKS, ...(on.sleep_chip ? SLEEP_TABBAR_HUNKS : [])], version);
-  if (on.sleep_chip) addFiles(bar, TABBAR_FILES, version);
+  const menu = cloneMod(MENU, MENU_TO, shippedFiles(home, installed, MENU),
+    [...MENU_HUNKS, ...(on.sleep_row ? SLEEP_MENU_HUNKS : []), ...(on.rename ? RENAME_MENU_HUNKS : [])], version);
+  addFiles(menu, { ...MENU_FILES, ...(on.sleep_row ? SLEEP_MENU_FILES : {}), ...(on.rename ? RENAME_FILES : {}) }, version);
+  const bar = cloneMod(tabbar, tabbarTo, shippedFiles(home, installed, tabbar),
+    [...TABBAR_HUNKS, ...(on.sleep_chip ? SLEEP_TABBAR_HUNKS : []), ...(on.rename ? RENAME_TABBAR_HUNKS : [])], version);
+  addFiles(bar, { ...(on.sleep_chip ? TABBAR_FILES : {}), ...(on.rename ? RENAME_FILES : {}) }, version);
 
   tabbarNodes[0].mod = tabbarTo;
   const notes = swapBlocks(home, layout, tabbarNodes[0]);
@@ -363,8 +368,8 @@ export function build(home, version) {
   layout.cloned_from = { name: LAYOUT, version };
   const meta = {
     version, tabbar, mods: [MENU_TO, tabbarTo], layout: LAYOUT_TO,
-    // Only with a feature on, so a build without sleep-tab stays byte-identical to the builds before it.
-    ...(on.sleep_row ? { features: on } : {}),
+    // Only with a feature on, so a build without sleep-tab and rename-prefill stays byte-identical to the builds before it.
+    ...(Object.keys(on).length ? { features: on } : {}),
     sources: Object.fromEntries([MENU, tabbar, `layout:${LAYOUT}`].map((k) => [k, installed[k]])),
   };
   menu[META] = Buffer.from(JSON.stringify(meta, null, 2) + "\n");
@@ -536,11 +541,14 @@ function runCheck(home) {
   const changed = Object.keys(meta.sources).filter((k) => !sameJson(installed[k] ?? null, meta.sources[k]));
   const missing = [...meta.mods.map((n) => `mods/${n}`), `layouts/${LAYOUT_TO}.json`].filter((p) => !existsSync(join(home, p)));
   const want = features(home, meta.tabbar);
-  const drift = ["sleep_row", "sleep_chip"].filter((k) => !!want[k] !== !!meta.features?.[k]);
-  if (!changed.length && !missing.length && !drift.length) return console.log(`OK ${meta.version}`);
+  const drifted = (keys) => keys.filter((k) => !!want[k] !== !!meta.features?.[k]);
+  const sleepDrift = drifted(["sleep_row", "sleep_chip"]);
+  const renameDrift = drifted(["rename"]);
+  if (!changed.length && !missing.length && !sleepDrift.length && !renameDrift.length) return console.log(`OK ${meta.version}`);
   const why = [
     changed.length && `changed since the build: ${changed.join(", ")}`, missing.length && `missing: ${missing.join(", ")}`,
-    drift.length && `sleep-tab ${want.sleep_row ? "installed" : "removed"} since the build (${drift.join(", ")})`,
+    sleepDrift.length && `sleep-tab ${want.sleep_row ? "installed" : "removed"} since the build (${sleepDrift.join(", ")})`,
+    renameDrift.length && `rename-prefill ${want.rename ? "installed" : "removed"} since the build (rename)`,
   ];
   console.log(`STALE built for Herdr ${meta.version}; ${why.filter(Boolean).join("; ")}. Run node overrides/apply.mjs`);
   process.exitCode = 1;
