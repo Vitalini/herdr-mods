@@ -76,7 +76,10 @@ await test("the copied label code equals the installed sheet-tabs/main.js", () =
     assert.ok(clean && label, "clean and label found");
     return (clean + label).replace(/^\s*\/\/.*$/gm, "").replace(/\s+/g, " ");
   };
-  assert.equal(pick(readFileSync(new URL("../mods/rename-prefill/rename.js", import.meta.url), "utf8")), pick(readFileSync(shipped, "utf8")));
+  const text = readFileSync(shipped, "utf8");
+  assert.equal(pick(readFileSync(new URL("../mods/rename-prefill/rename.js", import.meta.url), "utf8")), pick(text));
+  // visibleTabName's lead pane: the tab bar's own lookup.
+  assert.ok(text.replace(/\s+/g, " ").includes("allPanes.find(p => p.tab === c.id && p.program?.agent) ?? allPanes.find(p => p.tab === c.id)"), "lead pane lookup");
 });
 
 // ---- decide: what Enter does ----
@@ -98,6 +101,8 @@ await test("over 100 characters stays open; 100 emoji are 100; a gone target say
   assert.equal(R.decide(tabTarget(unnamed("t1")), "", "x".repeat(101)).action, "too-long");
   assert.equal(R.decide(tabTarget(unnamed("t1")), "", "🙂".repeat(100)).action, "rename");
   assert.deepEqual(R.decide(null, "x", "y"), { action: "gone" });
+  const long = "x".repeat(120);
+  assert.deepEqual(R.decide(tabTarget(unnamed("t1")), long, long), { action: "none" }, "a long shown name closes unchanged");
 });
 
 await test("findTarget finds a tab in any space and a space by id; null for a gone one", () => {

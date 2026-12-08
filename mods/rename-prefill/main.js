@@ -1,8 +1,8 @@
-// Rename a tab or space, starting from the name it shows: caret at the end, nothing selected. Enter saves, Esc cancels.
+// Rename a tab or space, starting from the name it shows with the caret at the end and nothing selected.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { checking, props, closeOverlay, notify, focused, spaces, panes, run, setShared, theme } from "herdr";
-import { MAX, findTarget, prefillOf, decide, lengthOf } from "./rename.js";
+import { MAX, findTarget, prefillOf, decide, lengthOf, unchanged } from "./rename.js";
 
 export default class RenamePrefill extends View {
   init(_p, cx) {
@@ -36,7 +36,7 @@ export default class RenamePrefill extends View {
     this.ready = true;
   }
 
-  // Focus with the caret after the last character. A selection (none expected) collapses to the end; a plain caret the person moved stays.
+  // Focus with the caret at the end, keeping a plain caret the person already moved.
   focusInput() {
     this.input.focus();
     const r = this.input.selected_range();
@@ -52,7 +52,7 @@ export default class RenamePrefill extends View {
   }
 
   tooLong() {
-    return lengthOf(this.text) > MAX;
+    return lengthOf(this.text) > MAX && !unchanged(this.prefill, this.text);
   }
 
   submit() {

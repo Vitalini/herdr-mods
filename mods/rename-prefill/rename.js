@@ -53,9 +53,12 @@ export const lengthOf = (text) => [...tidy(text)].length;
 export function decide(target, prefill, text) {
   if (!target) return { action: "gone" };
   const name = tidy(text);
+  if (unchanged(prefill, text)) return { action: "none" };
   if (lengthOf(name) > MAX) return { action: "too-long", name };
   // An unnamed item keeps following its program or folder: an unchanged or empty text names nothing.
   if (!name) return target.item.named ? { action: "clear", name: "" } : { action: "none" };
-  if (name === tidy(prefill)) return { action: "none" };
   return { action: "rename", name };
 }
+
+// The text still says what the popup showed (a shown name over 100 characters may close unchanged).
+export const unchanged = (prefill, text) => tidy(text) !== "" && tidy(text) === tidy(prefill);
