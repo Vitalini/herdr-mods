@@ -1,0 +1,1 @@
+{ "place": "none", "title": "zz-rename-test probe", "overlay": { "kind": "window", "frame": "none", "width": 2, "height": 2, "at": { "x": 0, "y": 0 } } }

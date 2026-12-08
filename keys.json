@@ -2,6 +2,8 @@
   "global": {
     "cmd-shift-t": "reopen-tab.reopen",
     "cmd-shift-m": "mod.open:move-tab",
-    "cmd-shift-s": "mod.open:sleep-tab"
+    "cmd-shift-s": "mod.open:sleep-tab",
+    "cmd-r": "mod.open:rename-prefill",
+    "f2": "mod.open:rename-prefill"
   }
 }
