@@ -12,7 +12,7 @@ export function reset({ spaces, panes, focused = null, props = null, version = "
     spaces, panes, focused, props, version, zoom, home,
     terminals: terminals ?? panes.map((p) => ({ address: p.terminal, state: "live" })),
     runs: [], failures: "", toasts: [], closed: [], overlays: [], shared: new Map(),
-    hc: [], hcResult: { code: 0, stdout: "", stderr: "" }, exec: null, command: null, log: [], pending: [], made: 0,
+    hc: [], hcResult: { code: 0, stdout: "", stderr: "" }, exec: null, command: null, log: [], pending: [], made: 0, selectOnFocus: false,
   });
 }
 
@@ -114,6 +114,15 @@ export const svg = (path) => { const el = element(); el.node.icon = path; return
 export const v_flex = element;
 export const h_flex = element;
 export const Input = { new: (state) => { const el = element(); el.node.input = state; return el; } };
+// With `app.selectOnFocus` set by a test, `focus()` selects the whole text, so the test sees whether the mod collapses it.
 export const InputState = {
-  new: () => ({ handlers: {}, text: "", on(ev, fn) { this.handlers[ev] = fn; }, value() { return this.text; }, focus() {} }),
+  new: (opts = {}) => ({
+    handlers: {}, text: opts.value ?? "", range: { start: 0, end: 0 }, focused: 0,
+    on(ev, fn) { this.handlers[ev] = fn; },
+    value() { return this.text; },
+    set_value(v) { this.text = v; this.range = { start: v.length, end: v.length }; },
+    focus() { this.focused++; if (app.selectOnFocus) this.range = { start: 0, end: this.text.length }; },
+    set_selected_range(r) { this.range = { ...r }; },
+    selected_range() { return { ...this.range }; },
+  }),
 };

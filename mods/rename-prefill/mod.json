@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Rename tab",
+  "overlay": { "kind": "popup", "at": "top", "offset": 40, "width": 380, "height": 200 },
+  "palette": [
+    { "title": "Rename tab…", "command": "mod.open", "args": { "name": "rename-prefill" }, "words": "rename name title tab" }
+  ]
+}
