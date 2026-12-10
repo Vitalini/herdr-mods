@@ -1,4 +1,4 @@
-// Offline tests of the tab-status mod (`node test/tab-status.mjs`): the rules that read the `tab-status` label and the call that writes it, on a fake app.
+// Offline tests of the tab-status mod (`node test/tab-status.mjs`): the rules that read the `tab-status` label, the call that writes it and the list popup, on a fake app.
 
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -171,6 +171,112 @@ await test("the mark: a filled square for wait and ready, an outline for done, n
   assert.equal(S.markEl(null, t), null);
   assert.equal(S.markEl("urgent", t), null);
   assert.deepEqual(S.VALUES.map((v) => v.tip), ["Waits for you", "Ready to merge", "Done, can close"]);
+});
+
+// ---- the list popup ----
+
+const { default: TabStatus } = await import("../mods/tab-status/main.js");
+const cx = { notify() {}, stop_propagation() {}, focus_handle: () => ({ focus() {} }) };
+
+function openList(w = world()) {
+  w.panes.find((p) => p.pane === "pe").title = "Fixing the coupon";
+  w.panes.find((p) => p.pane === "pb").title = "b";
+  fake.reset({ ...w, props: { overlay: "o1" }, focused: { space: "s1", tab: "c" } });
+  const view = new TabStatus();
+  view.init({}, cx);
+  return view;
+}
+const root = (view) => view.render(cx).node;
+const listed = (view) => fake.nodesOf(root(view)).filter((n) => n.click).map((n) => fake.textOf(n).trim());
+const selectedRow = (view) => fake.nodesOf(root(view)).find((n) => n.click && n.bg === "selected");
+const opened = () => fake.app.log.filter(([k]) => k === "run").map(([, name, args]) => `${name} ${args.id}`);
+
+await test("the list: a group that waits for you, then one ready to merge, each row `Space / Tab` with the agent title", () => {
+  const view = openList();
+  const text = fake.textOf(root(view));
+  assert.ok(text.indexOf("Waits for you") < text.indexOf("Ready to merge"), text);
+  assert.deepEqual(listed(view), ["S1 / a", "S2 / e Fixing the coupon", "S1 / b", "S2 / d", "BOX/S3 / box/f"]);
+  assert.ok(!text.includes("Done"), "done tabs are not listed");
+  assert.equal(fake.textOf(selectedRow(view)).trim(), "S1 / a", "the first row is selected");
+});
+
+await test("a click on a row selects its space and tab, then closes the popup", () => {
+  const view = openList();
+  fake.findClick(root(view), "S2 / e")(null, cx);
+  assert.deepEqual(opened(), ["space.select s2", "tab.select e"]);
+  assert.deepEqual(fake.app.closed, ["o1"]);
+  fake.tick();
+  assert.deepEqual(fake.app.focused, { space: "s2", tab: "e" });
+});
+
+await test("Up and Down move the selection round the list, and Enter opens the selected tab", () => {
+  const view = openList();
+  view.key({ key: "up" }, cx);
+  assert.equal(fake.textOf(selectedRow(view)).trim(), "BOX/S3 / box/f", "Up from the first row goes to the last");
+  view.key({ key: "down" }, cx);
+  view.key({ key: "down" }, cx);
+  assert.equal(fake.textOf(selectedRow(view)).trim(), "S2 / e Fixing the coupon");
+  view.key({ key: "enter" }, cx);
+  assert.deepEqual(opened(), ["space.select s2", "tab.select e"]);
+  assert.deepEqual(fake.app.closed, ["o1"]);
+});
+
+await test("Esc closes the popup and opens nothing", () => {
+  const view = openList();
+  view.key({ key: "escape" }, cx);
+  assert.deepEqual(fake.app.closed, ["o1"]);
+  assert.deepEqual(opened(), []);
+});
+
+await test("the tab is read again at the action: a moved tab opens in its new space, a closed one is refused", () => {
+  const view = openList();
+  const row = fake.findClick(root(view), "S1 / b");
+  // While the list is open, tab b moves to s2 (same id here, so the old row's handler still names it), and tab a closes.
+  const [s1, s2] = fake.app.spaces;
+  s2.tabs.push(s1.tabs.find((t) => t.id === "b"));
+  s1.tabs = s1.tabs.filter((t) => t.id !== "b");
+  row(null, cx);
+  assert.deepEqual(opened(), ["space.select s2", "tab.select b"]);
+  fake.app.log = [];
+  fake.app.closed = [];
+  const stale = fake.findClick(root(view), "S1 / a");
+  s1.tabs = s1.tabs.filter((t) => t.id !== "a");
+  stale(null, cx);
+  assert.deepEqual(opened(), [], "nothing is selected");
+  assert.deepEqual(fake.app.closed, [], "the popup stays");
+  assert.match(fake.app.toasts.at(-1).body, /closed/);
+});
+
+await test("the list follows the labels live, and keeps the selection while the row is listed", () => {
+  const view = openList();
+  view.key({ key: "down" }, cx);
+  assert.equal(fake.textOf(selectedRow(view)).trim(), "S2 / e Fixing the coupon");
+  fake.app.terminals = fake.app.terminals.map((t) => (t.address === "t2" ? term("t2") : t));
+  assert.deepEqual(listed(view), ["S2 / e Fixing the coupon", "S1 / b", "S2 / d", "BOX/S3 / box/f"], "tab a is now done and leaves the list");
+  assert.equal(fake.textOf(selectedRow(view)).trim(), "S2 / e Fixing the coupon");
+  fake.app.terminals = fake.app.terminals.map((t) => (t.address === "t6" ? term("t6") : t));
+  assert.equal(fake.textOf(selectedRow(view)).trim(), "S1 / b", "a row that leaves hands the selection to the first");
+});
+
+await test("with nothing marked the list says so, and Enter does nothing", () => {
+  const w = world();
+  w.terminals = w.terminals.map((t) => term(t.address, t.address === "t1" ? "done" : undefined));
+  const view = openList(w);
+  assert.equal(fake.textOf(root(view)).trim(), "No tab waits for you");
+  view.key({ key: "enter" }, cx);
+  view.key({ key: "down" }, cx);
+  assert.deepEqual(opened(), []);
+  assert.deepEqual(fake.app.closed, []);
+});
+
+await test("a press on the empty part of the popup closes it; a press on the list does not", () => {
+  const view = openList();
+  const node = root(view);
+  let stopped = 0;
+  node.kids[0].down.left(null, { stop_propagation: () => stopped++ });
+  assert.equal(stopped, 1);
+  node.down.left(null, cx);
+  assert.deepEqual(fake.app.closed, ["o1"]);
 });
 
 console.log(failures.length ? `FAIL ${failures.length} of ${passed + failures.length}` : `PASS ${passed} tests`);

@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Tab status",
+  "overlay": { "kind": "popup", "at": "top", "offset": 40, "frame": "none", "width": 520, "height": 0.6 },
+  "palette": [
+    { "title": "Tab status…", "command": "mod.open", "args": { "name": "tab-status" }, "words": "status waits wait ready merge marked review done" }
+  ]
+}
