@@ -44,7 +44,7 @@ const isMoveRow = (it) => it?.[1] === "move-tab" && it[2]?.list;
 // "More…" last.
 export const spaceRows = (tab) => menuEntries(spaces(), tab);
 
-const icon = (name) => `mods/workspace-chrome/${name}.svg`;
+export const icon = (name) => `mods/workspace-chrome/${name}.svg`;
 
 // Icons from Herdr's own set: a folder for the move row and a space, a search glass for "More…"
 // (it opens the picker).
@@ -72,9 +72,7 @@ export function openMove(args) {
 const openPopup = (args) =>
   openOverlay({ mod: "move-tab", kind: "popup", at: "top", offset: 40, width: 520, height: 0.6, props: args });
 
-// The menu rows that open a list beside the menu, by command: rows(it) is the list of menu row
-// `it`, pick(args) acts on a picked row that is not the current one, icon(row, t) draws a row's
-// icon, ruled(row) puts a rule above it. Another file adds its entry when it is imported.
+// The menu rows that open a list beside the menu, by command, as { rows(it), pick(args), icon(row, t), ruled(row) }.
 export const SIDES = {
   "move-tab": {
     rows: (it) => spaceRows(it[2].tab),
@@ -108,8 +106,7 @@ function cancelTimers(menu) {
   menu.moveHover = menu.moveGrace = null;
 }
 
-// Opens the list beside the menu when `it` is a row of SIDES (a click, Enter, Right, or the hover
-// timer) and says whether it was. `keys` puts the keyboard in the list.
+// Opens the list beside the menu when `it` is a row of SIDES (a click, Enter, Right, or the hover timer), with the keyboard in it when `keys`, and says whether it was.
 export function openSide(menu, i, it, cx, keys = false) {
   if (!sideOf(it)) return false;
   showList(menu, i, it, keys);
@@ -131,9 +128,7 @@ function closeSide(menu, cx) {
   cx.notify();
 }
 
-// The pointer entered (`hovered`) or left row `i` of the menu. Resting on a row of SIDES opens its
-// list; entering another row while a list is open closes it after GRACE_MS, unless the keyboard
-// is in the list.
+// Resting on a row of SIDES opens its list; entering another row while a list is open closes it after GRACE_MS, unless the keyboard is in the list.
 export function hoverMove(menu, i, it, hovered, cx) {
   if (sideOf(it)) {
     cancelTimers(menu);
@@ -155,9 +150,7 @@ export function pick(menu, row, side = SIDES["move-tab"]) {
   if (!row.current) side.pick(row.args);
 }
 
-// Keys before the menu's own: Right or Enter on a row of SIDES opens the list with the keyboard in
-// it; there Up and Down move, Enter picks, Left closes it. Esc stays the menu's (closes all).
-// Returns whether the key was taken.
+// Keys before the menu's own, Esc excepted: Right or Enter on a row of SIDES opens the list with the keyboard in it, where Up and Down move, Enter picks and Left closes it; returns whether the key was taken.
 export function moveKey(menu, e, list, cx) {
   const it = list[menu.at];
   if (menu.moveOpen && menu.moveKeys) {

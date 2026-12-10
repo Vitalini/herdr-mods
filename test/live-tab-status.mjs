@@ -1,6 +1,4 @@
 // Live test of tab-status in the running Herdr app, only in its own zz-tab-status-test-* spaces (docs/tab-status.md#test).
-// It labels only terminals it made: every `hc label` goes through labelOwn(), and the probe's menu pick refuses a tab outside those spaces.
-// Closing its spaces pushes entries onto the owner's 20-entry reopen-tab stack, so a copy goes to disk first and the probe puts it back at the end.
 
 import { execFile, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

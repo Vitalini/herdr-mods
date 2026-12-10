@@ -11,7 +11,7 @@ const WAKING_MS = 15000;
 // The shared key where the list popup notes when it closed, so the chip's press that closed it does not reopen it.
 export const CLOSED_KEY = "tab-status.closed-at";
 
-// Most urgent first. `color` is a theme token for a filled mark; null draws an outline in `muted`.
+// Most urgent first.
 export const VALUES = [
   { value: "wait", label: "Waits for you", short: "Waits", tip: "Waits for you", color: "ansi3" },
   { value: "ready", label: "Ready to merge", short: "Ready", tip: "Ready to merge", color: "ansi2" },
@@ -24,7 +24,6 @@ export const parse = (label) => (RANK.has(label) ? label : null);
 
 const urgent = (a, b) => (a === null || (b !== null && RANK.get(b) < RANK.get(a)) ? b : a);
 
-// The status of every tab that has a terminal, by tab id.
 function byTab(panes, terminals) {
   const label = new Map(terminals.map((t) => [t.address, parse(t.labels?.[KEY])]));
   const out = new Map();
@@ -40,7 +39,7 @@ const tabsWith = (spaces, panes, terminals) => {
   return spaces.flatMap((space) => space.tabs.map((tab) => ({ space, tab, status: status.get(tab.id) ?? null })));
 };
 
-const listed = (status) => status === "wait" || status === "ready";
+export const listed = (status) => status === "wait" || status === "ready";
 
 // The sleeping tabs of sleep-tab's list that kept a wait or ready mark, newest first, as rows with their `sleeping` entry.
 function sleepingRows(sleepList, spaces) {

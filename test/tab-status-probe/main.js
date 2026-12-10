@@ -1,4 +1,4 @@
-// Test only: installed by test/live-tab-status.mjs as a 2 px window overlay next to copies of status.js, tab-status-menu.js, move-tab-menu.js and move.js. It does the one step named in DIR/probe-in.json, writes DIR/probe-out.json and closes itself.
+// Test only: a 2 px window overlay that test/live-tab-status.mjs installs to do the one step named in DIR/probe-in.json and write DIR/probe-out.json.
 import { View, div } from "gpui-kit";
 import { props, closeOverlay, shared, setShared, checking, readTextFile, writeTextFile, spaces, panes, terminals } from "herdr";
 import { KEY, tabStatus, marked, counts } from "./status.js";

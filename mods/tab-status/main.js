@@ -5,7 +5,7 @@ import { props, checking, closeOverlay, openOverlay, notify, run, shared, setSha
 import * as S from "./status.js";
 
 const LIST_W = 460, ROW_H = 44, MAX_ROWS = 10;
-const GROUPS = S.VALUES.filter((v) => v.value === "wait" || v.value === "ready");
+const GROUPS = S.VALUES.filter((v) => S.listed(v.value));
 
 const stop = (_e, cx) => cx.stop_propagation();
 
@@ -41,7 +41,7 @@ export default class TabStatus extends View {
     return panes().find((p) => p.tab === tab.id && p.terminal && p.title && p.title !== tab.name)?.title ?? null;
   }
 
-  // Opens the tab as it is now (L6): it may have moved to another space or closed while the list was open; a sleeping one wakes through sleep-tab.
+  // Opens the tab as it is now: it may have moved to another space or closed while the list was open; a sleeping one wakes through sleep-tab.
   open(tabId, cx) {
     const sleeping = this.rows().find((r) => r.tab.id === tabId)?.sleeping;
     if (sleeping) {

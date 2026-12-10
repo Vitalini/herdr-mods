@@ -9,7 +9,6 @@ import { VALUES, CLOSED_KEY, SLEEP_KEY, tabStatus, counts, markEl } from "./stat
 const ROW_H = 35;
 // A click this soon after the list closed comes from the press that closed it: it does not open the list again.
 const REOPEN_MS = 300;
-// The chip's parts, in the order they read.
 const PARTS = ["ready", "wait"].map((value) => VALUES.find((v) => v.value === value));
 
 // The tab's mark as a list for `.children()`: one square with its tooltip, or none.
@@ -18,7 +17,6 @@ export function statusMark(tabId) {
   return el ? [el] : [];
 }
 
-// The chip's parts with a count above zero, as [state, text].
 function shown(compact) {
   const n = counts(spaces(), panes(), terminals(), shared(SLEEP_KEY));
   return PARTS.filter((v) => n[v.value] > 0).map((v) => [v, compact ? String(n[v.value]) : `${v.short} ${n[v.value]}`]);

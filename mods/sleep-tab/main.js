@@ -302,7 +302,6 @@ export default class SleepTab extends View {
     });
   }
 
-  // Puts the entry's kept tab-status mark on every terminal of the tab it woke into.
   restoreStatus(e, tabId) {
     if (!S.statusMark(e.tab_status)) return;
     for (const p of panes()) if (p.tab === tabId && p.terminal) hc(["label", p.terminal, `${S.STATUS_KEY}=${e.tab_status}`]).catch(() => null);
@@ -439,7 +438,6 @@ export default class SleepTab extends View {
       })));
   }
 
-  // The kept tab-status mark as tab-status draws it, as a list for `.children()`.
   statusEl(e, t) {
     const m = this.marks && S.statusMark(e.tab_status);
     if (!m) return [];

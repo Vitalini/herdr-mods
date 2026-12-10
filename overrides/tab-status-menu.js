@@ -3,12 +3,10 @@
 import { svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, panes, terminals, notify } from "herdr";
-import { SIDES } from "./move-tab-menu.js";
+import { SIDES, icon } from "./move-tab-menu.js";
 import { VALUES, tabStatus, setTabStatus, markEl } from "./status.js";
 
 export const MOD = "tab-status";
-
-const icon = (name) => `mods/workspace-chrome/${name}.svg`;
 
 // The row [label, "tab-status", { tab, list }] for a tab on this computer, else none.
 export function statusItems(target) {
