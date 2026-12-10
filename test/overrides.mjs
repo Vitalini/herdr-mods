@@ -921,6 +921,14 @@ await test("the chip counts Ready and Waits over all spaces, the count alone whe
   assert.deepEqual(fake.app.log, [["run", "mod.open", { name: "tab-status" }]]);
 });
 
+await test("the chip also counts sleeping tabs that kept a wait or ready mark", () => {
+  fake.reset({ ...world(), props: null });
+  label("term2", "wait");
+  const asleep = (id, tab_status) => ({ id, slept_at: 1, space_id: "s1", space_name: "S1", tab_id: `gone-${id}`, tab_name: id, tab_status });
+  fake.app.shared.set("sleep-tab.tabs", { v: 1, rev: 1, entries: [asleep("sleep0001", "ready"), asleep("sleep0002", "wait"), asleep("sleep0003", "done")] });
+  assert.equal(words(statusBar.statusChip(false).node), "Ready 1 · Waits 2");
+});
+
 await test("a click on the status chip right after the list closed does not open it again", () => {
   fake.reset({ ...world(), props: null });
   label("term2", "wait");

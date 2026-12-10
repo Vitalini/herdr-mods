@@ -1,7 +1,7 @@
-// One popup: the tabs of all spaces that wait for you, then those ready to merge; Enter or a click opens one.
+// One popup: the tabs of all spaces that wait for you, then those ready to merge, sleeping ones too; Enter or a click opens or wakes one.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, checking, closeOverlay, notify, run, setShared, spaces, panes, terminals, theme } from "herdr";
+import { props, checking, closeOverlay, openOverlay, notify, run, shared, setShared, spaces, panes, terminals, theme } from "herdr";
 import * as S from "./status.js";
 
 const LIST_W = 460, ROW_H = 44, MAX_ROWS = 10;
@@ -26,7 +26,7 @@ export default class TabStatus extends View {
   }
 
   rows() {
-    return this.sample?.rows ?? S.marked(spaces(), panes(), terminals());
+    return this.sample?.rows ?? S.marked(spaces(), panes(), terminals(), shared(S.SLEEP_KEY));
   }
 
   // The selected row's tab id: the one picked, while it is still listed, else the first.
@@ -35,13 +35,19 @@ export default class TabStatus extends View {
   }
 
   // The agent's title of the tab: the first pane title that is not the tab's own name.
-  title(tab) {
+  title({ tab, sleeping }) {
     if (this.sample) return this.sample.titles[tab.id] ?? null;
+    if (sleeping) return sleeping.title && sleeping.title !== tab.name ? sleeping.title : null;
     return panes().find((p) => p.tab === tab.id && p.terminal && p.title && p.title !== tab.name)?.title ?? null;
   }
 
-  // Opens the tab as it is now (L6): it may have moved to another space or closed while the list was open.
+  // Opens the tab as it is now (L6): it may have moved to another space or closed while the list was open; a sleeping one wakes through sleep-tab.
   open(tabId, cx) {
+    const sleeping = this.rows().find((r) => r.tab.id === tabId)?.sleeping;
+    if (sleeping) {
+      this.close();
+      return openOverlay(S.wakeSpec(sleeping.id));
+    }
     const space = spaces().find((s) => s.tabs.some((t) => t.id === tabId));
     if (!space) {
       notify({ title: "Tab status", body: "That tab is closed.", level: "info" });
@@ -91,24 +97,26 @@ export default class TabStatus extends View {
   }
 
   row(r, selected, t) {
-    const sub = this.title(r.tab);
+    const sub = this.title(r);
     return v_flex().id(`ts-${r.tab.id}`).h(ROW_H).px(8).justify_center().rounded(7).cursor_pointer()
       .when(selected, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .on_click((_ev, cx) => this.open(r.tab.id, cx))
       .child(h_flex().gap(8).items_center()
         .child(S.markEl(r.status, t, `ts-mark-${r.tab.id}`))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(`${r.space.name} / ${r.tab.name}`)))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(`${r.space.name} / ${r.tab.name}`))
+        .when(!!r.sleeping, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("sleeping"))))
       .when(!!sub, (el) => el.child(div().pl(16).truncate().text_size(11).text_color(t.dim).child(sub)));
   }
 
-  // Made-up rows for `herdr-app check`: one of each group, one with an agent title, the first selected.
+  // Made-up rows for `herdr-app check`: one of each group, one with an agent title, one sleeping, the first selected.
   demo() {
     const space = { id: "demo", index: 1, name: "Acme", tabs: [] };
     const tab = (id, index, name) => ({ id, index, name, named: true });
     const rows = [
       { space, tab: tab("demo1", 1, "ACME-140 checkout"), status: "wait" },
       { space, tab: tab("demo2", 2, "ACME-141 coupons"), status: "ready" },
+      { space, tab: tab("sleep-demo3", 3, "ACME-139 emails"), status: "ready", sleeping: { id: "demo3" } },
     ];
     this.sample = { rows, titles: { demo1: "Checkout coupon fix" } };
   }

@@ -2,7 +2,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import {
-  props, checking, closeOverlay, notify, run, spaces, panes, terminals, focused, shared, setShared, theme, settings, hc, home,
+  props, checking, closeOverlay, notify, run, spaces, panes, terminals, focused, shared, setShared, theme, settings, hc, home, appHome, readTextFile,
 } from "herdr";
 import * as S from "./sleep.js";
 import { readCore, coreTerminal, pidFile, sessionFacts } from "./claude.js";
@@ -116,7 +116,8 @@ export default class SleepTab extends View {
     }
     const { list, restored } = S.recover(shared(S.KEY), snapshotText);
     if (!list) return this.abandon(entry, `The list of sleeping tabs (shared key ${S.KEY}) cannot be read, so nothing was written over it.`);
-    const next = S.withEntry(list, entry);
+    const tabStatus = S.statusOf(at.panes.map((p) => p.terminal), terminals());
+    const next = S.withEntry(list, tabStatus ? { ...entry, tab_status: tabStatus } : entry);
     setShared(S.KEY, next);
     if (restored) notify({ title: "Sleeping tabs restored", body: `${restored} sleeping tabs came back from the backup.`, level: "info" });
     // A plain shell tab keeps the space, and its sleeping group, alive when its last tab sleeps.
@@ -148,6 +149,7 @@ export default class SleepTab extends View {
     this.waking = null;
     this.pendingWake = null;
     this.broken = false;
+    this.marks = false;
     this.checks = new Map();
     this.screens = new Map();
     this.input = InputState.new({ placeholder: "Search sleeping tabs…" });
@@ -161,6 +163,8 @@ export default class SleepTab extends View {
     else this.handle.focus();
     cx.spawn(async (cx) => {
       await cx.sleep(0);
+      // Kept tab-status marks show only while that mod is installed.
+      this.marks = !!(await readTextFile(`${appHome()}/mods/tab-status/mod.json`).catch(() => null));
       await this.tidy(cx);
       // The live test's probe adds `wake` or `remove` to act on the preselected row as a click would.
       if (p.select && p.remove) this.remove(p.select, cx);
@@ -260,6 +264,7 @@ export default class SleepTab extends View {
       const space = spaces().find((s) => s.tabs.some((t) => t.id === pane.tab));
       if (space) run("space.select", { id: space.id });
       run("tab.select", { id: pane.tab });
+      this.restoreStatus(e, pane.tab);
       this.forget(e, false);
       return this.close();
     }
@@ -278,9 +283,11 @@ export default class SleepTab extends View {
       for (;;) {
         await cx.sleep(100);
         const tab = spaces().find((s) => s.id === space.id)?.tabs.find((t) => !before.has(t.id) && (!e.tab_named || t.name === e.tab_name));
-        if (tab) {
+        // A kept mark waits for the new tab's terminal too.
+        if (tab && (!S.statusMark(e.tab_status) || panes().some((p) => p.tab === tab.id && p.terminal))) {
           run("space.select", { id: space.id });
           run("tab.select", { id: tab.id });
+          this.restoreStatus(e, tab.id);
           this.forget(e, !!argv);
           return this.close();
         }
@@ -293,6 +300,12 @@ export default class SleepTab extends View {
         }
       }
     });
+  }
+
+  // Puts the entry's kept tab-status mark on every terminal of the tab it woke into.
+  restoreStatus(e, tabId) {
+    if (!S.statusMark(e.tab_status)) return;
+    for (const p of panes()) if (p.tab === tabId && p.terminal) hc(["label", p.terminal, `${S.STATUS_KEY}=${e.tab_status}`]).catch(() => null);
   }
 
   // Drops an entry and its files; `copyStays`: the woken tab's own command still needs the copy.
@@ -410,6 +423,7 @@ export default class SleepTab extends View {
         this.select(e.id, cx);
       })
       .child(h_flex().gap(8).items_center()
+        .children(this.statusEl(e, t))
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(e.tab_name))
         .child(div().flex_none().text_size(11).text_color(t.dim).child(S.age(Date.now() - e.slept_at))))
       .when(!!sub, (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(sub)));
@@ -423,6 +437,14 @@ export default class SleepTab extends View {
         this.menu = null;
         cx.notify();
       })));
+  }
+
+  // The kept tab-status mark as tab-status draws it, as a list for `.children()`.
+  statusEl(e, t) {
+    const m = this.marks && S.statusMark(e.tab_status);
+    if (!m) return [];
+    const el = div().id(`sl-mark-${e.id}`).size(8).flex_none().rounded(2).tooltip(m.tip);
+    return [m.color ? el.bg(t[m.color]) : el.border_1().border_color(t.muted)];
   }
 
   removeText(e) {
@@ -462,12 +484,12 @@ export default class SleepTab extends View {
     const entries = Array.from({ length: S.SEARCH_FROM }, (_, i) => ({
       id: `demo000${i}`, slept_at: Date.now() - (i + 1) * 3600000, space_id: "demo", space_name: "Acme", space_named: true, tab_id: "demo",
       tab_name: `ACME-${140 + i} checkout`, tab_named: true, title: "Checkout coupon fix", folder: "/work/acme", resume_argv: null,
-      session: null, transcript: null, source: null, kept: false, panes_total: 1,
+      session: null, transcript: null, source: null, kept: false, panes_total: 1, tab_status: S.STATUS_MARKS[i % 4]?.value,
     }));
     const [first, second] = entries;
     Object.assign(this, {
       mode: "list", scope: null, sample: { v: 1, rev: 1, entries }, selected: first.id, filter: "", menu: first.id, removing: second.id,
-      waking: null, broken: false, checks: new Map([[first.id, { folder: true, conv: true, copy: true }]]),
+      waking: null, broken: false, marks: true, checks: new Map([[first.id, { folder: true, conv: true, copy: true }]]),
       screens: new Map([[first.id, "❯ done\n"]]), input: InputState.new({ placeholder: "Search sleeping tabs…" }),
       prep: { entry: first, reasons: ["working", "unverified"] },
     });

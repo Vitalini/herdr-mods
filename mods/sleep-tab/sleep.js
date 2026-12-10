@@ -18,7 +18,21 @@ export const isClaudePane = (p) => !!p?.terminal && (p.program?.key === "claude"
 export const isEntryId = (id) => typeof id === "string" && /^[a-z0-9]{8,32}$/.test(id);
 export const newId = (now, random = Math.random) => `${now.toString(36)}${random().toString(36).slice(2, 10)}`.replace(/[^a-z0-9]/g, "").slice(0, 32);
 
-// The popups other mods open: the sleep of one tab, and the list of one space.
+// The tab-status mod's label, kept at sleep and put back at wake; its rules are repeated here so neither mod needs the other.
+export const STATUS_KEY = "tab-status";
+export const STATUS_MARKS = [
+  { value: "wait", tip: "Waits for you", color: "ansi3" },
+  { value: "ready", tip: "Ready to merge", color: "ansi2" },
+  { value: "done", tip: "Done, can close", color: null },
+];
+export const statusMark = (value) => STATUS_MARKS.find((m) => m.value === value) ?? null;
+// The most urgent tab-status value among these terminals, or null.
+export function statusOf(addresses, terminals) {
+  const values = new Set(terminals.filter((t) => addresses.includes(t.address)).map((t) => t.labels?.[STATUS_KEY]));
+  return STATUS_MARKS.find((m) => values.has(m.value))?.value ?? null;
+}
+
+// The popups other mods open: the sleep of one tab, and the list of one space (`select` with `wake` wakes that entry).
 export const sleepSpec = (tab) => ({ mod: MOD, kind: "popup", at: "top", offset: 40, frame: "none", width: 520, height: 0.5, props: { sleep: tab } });
 export const listSpec = (space) => ({ mod: MOD, kind: "popup", frame: "none", width: 880, height: 480, props: { space } });
 

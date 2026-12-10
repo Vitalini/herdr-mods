@@ -85,19 +85,21 @@ The paths above use the default app folder `~/.config/herdr-app`. If you set `HE
 | Right-click a tab, "Status ▸" | Waits for you, Ready to merge, Done, and Clear while one is set. The current one has a check. |
 | The square left of a tab name | Yellow: waits for you. Green: ready to merge. Outline: done. Its tooltip says which. |
 | The chip "Ready N · Waits N" at the right end of the tab row | Counts the marked tabs of all spaces; a part at zero is left out, and with none the chip is hidden. A click opens the list. |
-| `Cmd+Shift+R`, palette "Tab status…" | The list: "Waits for you", then "Ready to merge", each row `Space / Tab` and the agent's title. Up/Down select, Enter or a click opens the tab, Esc closes. |
+| `Cmd+Shift+R`, palette "Tab status…" | The list: "Waits for you", then "Ready to merge", each row `Space / Tab` and the agent's title. Up/Down select, Enter or a click opens the tab, Esc closes. A sleeping tab is listed after the open ones of its group and tagged "sleeping"; Enter or a click wakes it through `sleep-tab`. |
 
 How it works:
 
 - The mark is the core label `tab-status` on the tab's terminal, so it stays when you move the tab to another space or restart the app, and it goes with the terminal when the tab closes.
 - A tab with several marked terminals shows the most urgent: wait, then ready, then done. The menu row marks every terminal of the tab.
 - The hook clears the label of its own terminal, in the background: it prints nothing, always exits 0 and never waits for `hc`.
+- With `sleep-tab` installed, a sleep keeps the tab's mark in its entry (`tab_status` in the shared key `sleep-tab.tabs`), and the wake puts it back on the new tab's terminals. The list and the chip count sleeping tabs that wait or are ready. Each mod works without the other: neither imports the other's code.
 
 ## Limits
 
 - The hook cannot tell a prompt you typed from text that another program typed into the tab (for example `hc send`). Both are a new prompt, and both clear the mark.
 - A subagent runs in the same terminal as its session: only the rule above keeps it from marking the tab.
-- Sleeping a tab with `sleep-tab` ends its terminal, so the mark is gone after a wake.
+- A tab that slept before this version of `sleep-tab` has no kept mark.
+- With `sleep-tab` removed while entries are left in its shared key, those entries still count in the chip, and a sleeping row cannot wake.
 - The hook clears only its own terminal. A mark set from the menu on a tab with two panes stays on the other pane.
 
 ## Test

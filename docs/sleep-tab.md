@@ -58,6 +58,8 @@ The resume needs the Claude Code hook of `reopen-tab` (`extras/claude-code/hc-re
 
 **Wake.** The **Wake** button, Enter, a double-click, or **Wake** in the row's right-click menu. The tab opens at the end of its own space with its old name and folder, Herdr shows that space and selects it, and `claude --resume <id>` runs in it. After `/exit` a shell stays in the tab. When the session is already open in another tab, that tab is selected instead and the entry goes. Wake is off, with the reason, when the folder is gone, or when the conversation is gone and no copy was kept.
 
+**Tab status.** With the [tab-status](tab-status.md) mod installed, a tab keeps its status mark while it sleeps: the row shows the square left of the name, and the woken tab gets the mark back. Without that mod no square shows.
+
 **Remove.** **Remove…** in the preview or the row's right-click menu asks first, then deletes the entry, its stored screen and its kept copy. The conversation itself stays in Claude Code.
 
 **All spaces.** `Cmd+Shift+S`, or **Sleeping tabs…** in the palette, opens the same list for every space, with each row's space. A tab whose space was closed is listed only there, marked "(closed)", and wakes into the space shown at that moment.
@@ -76,7 +78,7 @@ The mod protects sleeping tabs from this:
 ## What it reads, runs and stores
 
 - Reads the app's spaces, panes and terminals through the mod API, herdr-core's `~/.local/state/herdr-core/default/terminals.json` (the resume report of the Claude process), `~/.claude/sessions/<pid>.json`, and checks that `~/.claude/projects/*/<session>.jsonl` exists.
-- Runs `hc read` (the screen of the tab being put to sleep), `/bin/sh` scripts with `pgrep`, `cp`, `mv`, `rm` and `touch`, and `herdr-app` commands through the mod API (`tab.close`, `tab.new`, `space.select`, `tab.select`).
+- Runs `hc read` (the screen of the tab being put to sleep), `hc label <terminal> tab-status=<value>` (a kept status mark, at wake), `/bin/sh` scripts with `pgrep`, `cp`, `mv`, `rm` and `touch`, and `herdr-app` commands through the mod API (`tab.close`, `tab.new`, `space.select`, `tab.select`).
 - Stores the list in Herdr's shared state, key `sleep-tab.tabs` (`~/.config/herdr-app/shared.json`), and in `~/.config/herdr-app/sleep-tab/` (folder mode 700, files 600): `screens/<entry>.txt` (the last screen, at most 16 KB), `convs/<entry>/` (the conversation copy) and `tabs-<n>.json` (the newest five copies of the list). If `shared.json` is lost, the next sleep or list open restores the list from the newest copy and says so.
 - The list is never cut or emptied by the mod. Only a wake or a remove takes an entry off it. Screens can hold client text: they stay only in that folder and go with their entry. Files without an entry (a sleep that did not finish, a copy a wake could not put back) are deleted at a list open once they are a day old.
 - No network.

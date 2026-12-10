@@ -618,6 +618,75 @@ await test("the backups keep the newest five lists", async () => {
   assert.equal(JSON.parse(await store.newest()).rev, 12);
 });
 
+// ---- the tab-status mark: kept at sleep, put back at wake, shown in the list ----
+
+// The window with tab-status labels on the Claude terminal t7 and, with two panes, on t6.
+const marked = (hm, t7, t6) => {
+  const w = world(hm, { twoPanes: t6 !== undefined });
+  for (const t of w.terminals) {
+    const v = t.address === "t7" ? t7 : t.address === "t6" ? t6 : undefined;
+    if (v !== undefined) t.labels = { "tab-status": v };
+  }
+  return w;
+};
+const labels = () => fake.app.hc.filter((a) => a[0] === "label");
+const markOf = (view, e) => fake.nodesOf(view.render(cx).node).some((n) => n.click && fake.textOf(n).includes(e.tab_name) && fake.nodesOf(n).some((k) => /^ansi|^muted$/.test(k.bg ?? "")));
+const installStatus = (hm) => {
+  mkdirSync(`${hm.h}/.config/herdr-app/mods/tab-status`, { recursive: true });
+  writeFileSync(`${hm.h}/.config/herdr-app/mods/tab-status/mod.json`, "{}");
+};
+
+await test("a sleep keeps the tab's most urgent tab-status mark in its entry; a tab without one keeps none", async () => {
+  const hm = home();
+  await open(hm, { sleep: "t1" }, marked(hm, "ready"));
+  assert.equal(list().entries[0].tab_status, "ready");
+  const two = home();
+  const card = await open(two, { sleep: "t1" }, marked(two, "ready", "wait"));
+  card.commit();
+  await settled();
+  assert.equal(list().entries[0].tab_status, "wait", "two panes: the most urgent");
+  const odd = home();
+  await open(odd, { sleep: "t1" }, marked(odd, "later"));
+  assert.ok(!("tab_status" in list().entries[0]), "an unknown value is not kept");
+});
+
+await test("a wake puts the kept mark back on the new tab's terminal; an entry without one, as old entries are, gets no label call", async () => {
+  const hm = home();
+  await open(hm, { sleep: "t1" }, marked(hm, "ready"));
+  const [e] = list().entries;
+  await openList(hm, { space: "s1", select: e.id, wake: true });
+  assert.deepEqual(labels(), [["label", "tnew1", "tab-status=ready"]]);
+  const { view } = await slept();
+  fake.app.hc = [];
+  view.key({ key: "enter" }, cx);
+  await settled();
+  assert.ok(writes().includes("tab.new"));
+  assert.deepEqual(labels(), []);
+});
+
+await test("a wake into the tab that already runs the session puts the mark back on that tab", async () => {
+  const hm = home();
+  await open(hm, { sleep: "t1" }, marked(hm, "wait"));
+  const [e] = list().entries;
+  fake.app.terminals.push({ address: "t5", state: "live", foreground: { pid: 7000, argv: ["claude", "--resume", ID] } });
+  fake.app.panes.push({ pane: "p5", tab: "t3", terminal: "t5", cwd: hm.folder, program: { key: "claude" } });
+  await openList(hm, { space: "s1", select: e.id, wake: true });
+  assert.deepEqual(labels(), [["label", "t9", "tab-status=wait"], ["label", "t5", "tab-status=wait"]], "every terminal of that tab");
+});
+
+await test("the list shows a kept mark only while tab-status is installed", async () => {
+  const hm = home();
+  await open(hm, { sleep: "t1" }, marked(hm, "ready"));
+  const [e] = list().entries;
+  let view = await openList(hm, { space: "s1" });
+  assert.equal(markOf(view, e), false, "tab-status is not installed");
+  installStatus(hm);
+  view = await openList(hm, { space: "s1" });
+  assert.equal(markOf(view, e), true);
+  fake.app.shared.set(S.KEY, S.patch(list(), e.id, { tab_status: undefined }));
+  assert.equal(markOf(view, e), false, "an entry without a mark");
+});
+
 // ---- the wake command, for real ----
 
 const wake = (hm, e, cmd = ["/bin/echo", "resumed"]) => run("/bin/sh", ["-c", S.WAKE, "sleep-tab-wake", `${hm.store}/convs/${e.id}`, hm.conv, ...cmd], process.env);

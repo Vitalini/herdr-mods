@@ -4,6 +4,10 @@ import { div } from "gpui-kit";
 import { hc, panes } from "herdr";
 
 export const KEY = "tab-status";
+// sleep-tab's shared list of sleeping tabs, read without its code so this mod works without it.
+export const SLEEP_KEY = "sleep-tab.tabs";
+// A waking entry stays hidden this long (WAKING_MS in sleep-tab).
+const WAKING_MS = 15000;
 // The shared key where the list popup notes when it closed, so the chip's press that closed it does not reopen it.
 export const CLOSED_KEY = "tab-status.closed-at";
 
@@ -36,18 +40,39 @@ const tabsWith = (spaces, panes, terminals) => {
   return spaces.flatMap((space) => space.tabs.map((tab) => ({ space, tab, status: status.get(tab.id) ?? null })));
 };
 
-// The tabs that wait for the person, then those ready to merge, each in space and tab order; done tabs are left out.
-export const marked = (spaces, panes, terminals) =>
-  tabsWith(spaces, panes, terminals)
-    .filter((r) => r.status === "wait" || r.status === "ready")
-    .sort((a, b) => RANK.get(a.status) - RANK.get(b.status) || a.space.index - b.space.index || a.tab.index - b.tab.index);
+const listed = (status) => status === "wait" || status === "ready";
 
-// How many open tabs of all spaces have each state.
-export function counts(spaces, panes, terminals) {
+// The sleeping tabs of sleep-tab's list that kept a wait or ready mark, newest first, as rows with their `sleeping` entry.
+function sleepingRows(sleepList, spaces) {
+  const entries = sleepList?.v === 1 && Array.isArray(sleepList.entries) ? sleepList.entries : [];
+  const open = new Set(spaces.flatMap((s) => s.tabs.map((t) => t.id)));
+  const now = Date.now();
+  return entries
+    .filter((e) => typeof e?.id === "string" && listed(e.tab_status) && !open.has(e.tab_id) && !(e.waking_at && now - e.waking_at < WAKING_MS))
+    .sort((a, b) => b.slept_at - a.slept_at)
+    .map((e) => ({
+      space: spaces.find((s) => s.id === e.space_id) ?? { name: e.space_name }, tab: { id: `sleep-${e.id}`, name: e.tab_name }, status: e.tab_status, sleeping: e,
+    }));
+}
+
+// The tabs that wait for the person, then those ready to merge, each in space and tab order and then sleeping ones; done tabs are left out.
+export const marked = (spaces, panes, terminals, sleepList = null) =>
+  [
+    ...tabsWith(spaces, panes, terminals)
+      .filter((r) => listed(r.status))
+      .sort((a, b) => a.space.index - b.space.index || a.tab.index - b.tab.index),
+    ...sleepingRows(sleepList, spaces),
+  ].sort((a, b) => RANK.get(a.status) - RANK.get(b.status));
+
+// How many open tabs of all spaces have each state, with the sleeping tabs that wait or are ready.
+export function counts(spaces, panes, terminals, sleepList = null) {
   const out = { wait: 0, ready: 0, done: 0 };
-  for (const r of tabsWith(spaces, panes, terminals)) if (r.status) out[r.status]++;
+  for (const r of [...tabsWith(spaces, panes, terminals), ...sleepingRows(sleepList, spaces)]) if (r.status) out[r.status]++;
   return out;
 }
+
+// sleep-tab's list popup that wakes one entry, as its own list does.
+export const wakeSpec = (id) => ({ mod: "sleep-tab", kind: "popup", frame: "none", width: 880, height: 480, props: { select: id, wake: true } });
 
 // The `hc` arguments that set a state on one terminal; null or "" clears it.
 export function labelArgs(address, value) {

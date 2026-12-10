@@ -295,6 +295,55 @@ await test("the popup records when it closed, by its own Esc or by Herdr, so the
   assert.ok(fake.app.shared.get(S.CLOSED_KEY) >= before, "Herdr's own close call");
 });
 
+// ---- sleeping tabs: sleep-tab's shared list, read without its code ----
+
+const SL = await import("../mods/sleep-tab/sleep.js");
+const sleeper = (id, status, more = {}) => ({
+  id, slept_at: Date.now() - 60000, space_id: "s2", space_name: "S2", tab_id: `gone-${id}`, tab_name: `zz ${id}`, title: `work ${id}`, ...(status && { tab_status: status }), ...more,
+});
+const sleepList = (...entries) => ({ v: 1, rev: 1, entries });
+
+await test("sleeping tabs with wait or ready join the list after the open ones of their group, and the counts; done, waking, open and old entries do not", () => {
+  const { spaces, panes, terminals } = world();
+  const list = sleepList(
+    sleeper("sleep0001", "ready"), sleeper("sleep0002", "wait", { space_id: "closed", space_name: "Old" }), sleeper("sleep0003", "done"),
+    sleeper("sleep0004", "wait", { waking_at: Date.now() }), sleeper("sleep0005", "ready", { tab_id: "a" }), sleeper("sleep0006", null),
+  );
+  const rows = S.marked(spaces, panes, terminals, list);
+  assert.deepEqual(rows.map((r) => `${r.space.name}/${r.tab.name}${r.sleeping ? " z" : ""}`),
+    ["S1/a", "S2/e", "Old/zz sleep0002 z", "S1/b", "S2/d", "BOX/S3/box/f", "S2/zz sleep0001 z"]);
+  assert.deepEqual(S.counts(spaces, panes, terminals, list), { wait: 3, ready: 4, done: 0 });
+  assert.deepEqual(S.counts(spaces, panes, terminals, { entries: "x" }), S.counts(spaces, panes, terminals), "an unreadable list adds nothing");
+  assert.deepEqual(S.marked(spaces, panes, terminals, null), S.marked(spaces, panes, terminals));
+});
+
+await test("a sleeping row is tagged and shows its title; Enter or a click wakes it through sleep-tab's own popup, then the list closes", () => {
+  const w = world();
+  const view = openList(w);
+  fake.app.shared.set(S.SLEEP_KEY, sleepList(sleeper("sleep0001", "ready")));
+  assert.ok(listed(view).includes("S2 / zz sleep0001 sleeping work sleep0001"), listed(view).join("|"));
+  fake.findClick(root(view), "zz sleep0001")(null, cx);
+  assert.deepEqual(fake.app.overlays, [{ ...SL.listSpec(null), props: { select: "sleep0001", wake: true } }]);
+  assert.deepEqual(opened(), [], "the list itself selects no tab");
+  assert.deepEqual(fake.app.closed, ["o1"]);
+  const again = openList(world());
+  fake.app.shared.set(S.SLEEP_KEY, sleepList(sleeper("sleep0001", "ready")));
+  again.key({ key: "up" }, cx);
+  again.key({ key: "enter" }, cx);
+  assert.equal(fake.app.overlays.at(-1).props.select, "sleep0001");
+});
+
+await test("sleep-tab keeps the same states, tips and colours, and finds a tab's status as tab-status does", () => {
+  assert.deepEqual(SL.STATUS_MARKS, S.VALUES.map(({ value, tip, color }) => ({ value, tip, color })));
+  assert.equal(SL.STATUS_KEY, S.KEY);
+  assert.equal(S.SLEEP_KEY, SL.KEY);
+  const { spaces, panes, terminals } = world();
+  for (const t of spaces.flatMap((s) => s.tabs)) {
+    const own = panes.filter((p) => p.tab === t.id && p.terminal).map((p) => p.terminal);
+    assert.equal(SL.statusOf(own, terminals), S.tabStatus(t.id, panes, terminals), t.id);
+  }
+});
+
 // ---- the Claude Code hook extras/claude-code/tab-status-clear.sh, with a fake hc on PATH ----
 
 const HOOK = fileURLToPath(new URL("../extras/claude-code/tab-status-clear.sh", import.meta.url));

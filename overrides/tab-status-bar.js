@@ -3,7 +3,7 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, panes, terminals, theme, run, shared } from "herdr";
-import { VALUES, CLOSED_KEY, tabStatus, counts, markEl } from "./status.js";
+import { VALUES, CLOSED_KEY, SLEEP_KEY, tabStatus, counts, markEl } from "./status.js";
 
 // The tab row's height (TAB_HEIGHT in sheet-tabs).
 const ROW_H = 35;
@@ -20,7 +20,7 @@ export function statusMark(tabId) {
 
 // The chip's parts with a count above zero, as [state, text].
 function shown(compact) {
-  const n = counts(spaces(), panes(), terminals());
+  const n = counts(spaces(), panes(), terminals(), shared(SLEEP_KEY));
   return PARTS.filter((v) => n[v.value] > 0).map((v) => [v, compact ? String(n[v.value]) : `${v.short} ${n[v.value]}`]);
 }
 
