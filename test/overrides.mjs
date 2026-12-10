@@ -921,6 +921,18 @@ await test("the chip counts Ready and Waits over all spaces, the count alone whe
   assert.deepEqual(fake.app.log, [["run", "mod.open", { name: "tab-status" }]]);
 });
 
+await test("a click on the status chip right after the list closed does not open it again", () => {
+  fake.reset({ ...world(), props: null });
+  label("term2", "wait");
+  const click = fake.findClick(statusBar.statusChip(false).node, "Waits");
+  fake.app.shared.set("tab-status.closed-at", Date.now() - 100);
+  click(null, {});
+  assert.deepEqual(fake.app.log, [], "the press that closed the list");
+  fake.app.shared.set("tab-status.closed-at", Date.now() - 1000);
+  click(null, {});
+  assert.deepEqual(fake.app.log, [["run", "mod.open", { name: "tab-status" }]]);
+});
+
 // ---- overrides/apply.mjs in temporary homes ----
 
 const APPLY = join(REPO, "overrides/apply.mjs");

@@ -1,7 +1,7 @@
 // One popup: the tabs of all spaces that wait for you, then those ready to merge; Enter or a click opens one.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, checking, closeOverlay, notify, run, spaces, panes, terminals, theme } from "herdr";
+import { props, checking, closeOverlay, notify, run, setShared, spaces, panes, terminals, theme } from "herdr";
 import * as S from "./status.js";
 
 const LIST_W = 460, ROW_H = 44, MAX_ROWS = 10;
@@ -20,6 +20,7 @@ export default class TabStatus extends View {
 
   // Herdr also calls this when it closes the popup itself (a press outside, Esc).
   close() {
+    setShared(S.CLOSED_KEY, Date.now());
     const id = props()?.overlay;
     if (id) closeOverlay(id);
   }

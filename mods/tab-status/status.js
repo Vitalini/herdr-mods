@@ -4,6 +4,8 @@ import { div } from "gpui-kit";
 import { hc, panes } from "herdr";
 
 export const KEY = "tab-status";
+// The shared key where the list popup notes when it closed, so the chip's press that closed it does not reopen it.
+export const CLOSED_KEY = "tab-status.closed-at";
 
 // Most urgent first. `color` is a theme token for a filled mark; null draws an outline in `muted`.
 export const VALUES = [

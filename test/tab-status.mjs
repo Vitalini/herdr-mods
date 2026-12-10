@@ -1,7 +1,12 @@
-// Offline tests of the tab-status mod (`node test/tab-status.mjs`): the rules that read the `tab-status` label, the call that writes it and the list popup, on a fake app.
+// Offline tests of the tab-status mod (`node test/tab-status.mjs`): the rules that read the `tab-status` label, the call that writes it and the list popup, on a fake app, and the Claude Code hook that clears the label.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import * as fake from "./fake-app.mjs";
 
 const FAKE = new URL("./fake-app.mjs", import.meta.url).href;
@@ -278,6 +283,74 @@ await test("a press on the empty part of the popup closes it; a press on the lis
   node.down.left(null, cx);
   assert.deepEqual(fake.app.closed, ["o1"]);
 });
+
+await test("the popup records when it closed, by its own Esc or by Herdr, so the chip's press that closed it does not reopen it", () => {
+  const view = openList();
+  assert.equal(fake.app.shared.get(S.CLOSED_KEY), undefined);
+  const before = Date.now();
+  view.key({ key: "escape" }, cx);
+  assert.ok(fake.app.shared.get(S.CLOSED_KEY) >= before);
+  fake.app.shared.delete(S.CLOSED_KEY);
+  view.close();
+  assert.ok(fake.app.shared.get(S.CLOSED_KEY) >= before, "Herdr's own close call");
+});
+
+// ---- the Claude Code hook extras/claude-code/tab-status-clear.sh, with a fake hc on PATH ----
+
+const HOOK = fileURLToPath(new URL("../extras/claude-code/tab-status-clear.sh", import.meta.url));
+const hookDir = mkdtempSync(join(tmpdir(), "tab-status-hook-"));
+const CALLS = join(hookDir, "calls");
+writeFileSync(join(hookDir, "hc"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${CALLS}'\necho "hc says hi"\nexit "\${FAKE_HC_EXIT:-0}"\n`, { mode: 0o755 });
+const INPUT = JSON.stringify({ session_id: "s", hook_event_name: "UserPromptSubmit", prompt: "go on" });
+
+// Runs the hook as Claude Code does, with the prompt's JSON on stdin; `path` null leaves hc off PATH.
+function runHook(env, path = hookDir) {
+  rmSync(CALLS, { force: true });
+  const base = { PATH: path ? `${path}:/usr/bin:/bin` : "/usr/bin:/bin", HOME: hookDir };
+  const t0 = performance.now();
+  const r = spawnSync("/bin/sh", [HOOK], { input: INPUT, env: { ...base, ...env }, encoding: "utf8" });
+  return { ...r, ms: performance.now() - t0 };
+}
+// The hc calls, once the detached call had time to land.
+async function calls(wait = 1500) {
+  for (const end = Date.now() + wait; Date.now() < end; await new Promise((r) => setTimeout(r, 20))) {
+    if (existsSync(CALLS)) break;
+  }
+  return existsSync(CALLS) ? readFileSync(CALLS, "utf8").trim().split("\n") : [];
+}
+
+await test("the hook clears the label of its own terminal, silently, exit 0", async () => {
+  const r = runHook({ HC_TERMINAL_ID: "t4t" });
+  console.log(`  hook run time: ${r.ms.toFixed(0)} ms`);
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout + r.stderr, "", "nothing reaches the prompt");
+  assert.deepEqual(await calls(), ["label t4t tab-status="]);
+});
+
+await test("without HC_TERMINAL_ID or without hc the hook exits 0 and calls nothing", async () => {
+  const outside = runHook({});
+  assert.equal(outside.status, 0);
+  assert.equal(outside.stdout + outside.stderr, "");
+  assert.deepEqual(await calls(300), []);
+  const noHc = runHook({ HC_TERMINAL_ID: "t4t" }, null);
+  assert.equal(noHc.status, 0);
+  assert.equal(noHc.stdout + noHc.stderr, "");
+});
+
+await test("a failing hc still leaves the hook silent with exit 0", async () => {
+  const r = runHook({ HC_TERMINAL_ID: "t4t", FAKE_HC_EXIT: "1" });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout + r.stderr, "");
+  assert.deepEqual(await calls(), ["label t4t tab-status="]);
+});
+
+await test("the hook does not wait for hc", async () => {
+  writeFileSync(join(hookDir, "hc"), `#!/bin/sh\nsleep 3\nprintf '%s\\n' "$*" >> '${CALLS}'\n`, { mode: 0o755 });
+  const times = Array.from({ length: 5 }, () => runHook({ HC_TERMINAL_ID: "t4t" }).ms);
+  console.log(`  hook run time with an hc that hangs 3 s: max ${Math.max(...times).toFixed(0)} ms`);
+  assert.ok(Math.max(...times) < 1000, `${times}`);
+});
+rmSync(hookDir, { recursive: true, force: true });
 
 console.log(failures.length ? `FAIL ${failures.length} of ${passed + failures.length}` : `PASS ${passed} tests`);
 process.exitCode = failures.length ? 1 : 0;

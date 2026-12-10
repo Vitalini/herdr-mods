@@ -2,11 +2,13 @@
 
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, terminals, theme, run } from "herdr";
-import { VALUES, tabStatus, counts, markEl } from "./status.js";
+import { spaces, panes, terminals, theme, run, shared } from "herdr";
+import { VALUES, CLOSED_KEY, tabStatus, counts, markEl } from "./status.js";
 
 // The tab row's height (TAB_HEIGHT in sheet-tabs).
 const ROW_H = 35;
+// A click this soon after the list closed comes from the press that closed it: it does not open the list again.
+const REOPEN_MS = 300;
 // The chip's parts, in the order they read.
 const PARTS = ["ready", "wait"].map((value) => VALUES.find((v) => v.value === value));
 
@@ -37,7 +39,9 @@ export function statusChip(compact) {
     .text_size(12.5).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
     .accessibility_label(`Tab status: ${tip}`).tooltip(`Marked tabs in all spaces: ${tip}`)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-    .on_click(() => run("mod.open", { name: "tab-status" }));
+    .on_click(() => {
+      if (Date.now() - (Number(shared(CLOSED_KEY)) || 0) >= REOPEN_MS) run("mod.open", { name: "tab-status" });
+    });
   parts.forEach(([v, text], i) => {
     if (i) chip = chip.child(div().px(3).child("·"));
     chip = chip.child(markEl(v.value, t)).child(div().child(text));
