@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Builds the right-click "Move to «Space»" overrides from the installed Herdr's own files, and,
-// with the sleep-tab mod installed, the "Sleep" row and the tab bar's "Sleeping N" chip.
+// with the sleep-tab mod installed, the "Sleep" row and the tab bar's "Sleeping N" chip, and with
+// the tab-status mod installed, the "Status" row, the tab mark and the status chip.
 //
 //   node overrides/apply.mjs            build (again after a Herdr upgrade) and show the layout
 //   node overrides/apply.mjs --check    OK <version> | STALE … (exit 1) | NONE
@@ -20,7 +21,8 @@ import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  LAYOUT, MENU, MENU_FILES, MENU_HUNKS, RENAME_FILES, RENAME_MENU_HUNKS, RENAME_TABBAR_HUNKS, SLEEP_MENU_FILES, SLEEP_MENU_HUNKS, SLEEP_TABBAR_HUNKS, STAMP_ANCHOR, SUFFIX,
+  LAYOUT, MENU, MENU_FILES, MENU_HUNKS, RENAME_FILES, RENAME_MENU_HUNKS, RENAME_TABBAR_HUNKS, SLEEP_MENU_FILES, SLEEP_MENU_HUNKS, SLEEP_TABBAR_HUNKS, STAMP_ANCHOR,
+  STATUS_MENU_FILES, STATUS_MENU_HUNKS, STATUS_TABBAR_FILES, STATUS_TABBAR_HUNKS, SUFFIX,
   TABBAR_ANCHOR, TABBAR_FILES, TABBAR_HUNKS,
 } from "./patches.mjs";
 
@@ -266,12 +268,13 @@ function swapBlocks(home, layout, keep) {
   return [...notes, ...addBlocks(home, layout, user.add_blocks ?? {}, bad)];
 }
 
-// What the build adds besides the move row: the Sleep row with the chip when the tab bar is sheet-tabs, and the rename popup's openers.
+// What the build adds besides the move row: the Sleep row and the Status row, each with its tab-bar part when the tab bar is sheet-tabs, and the rename popup's openers.
 export function features(home, tabbar) {
   const has = (mod) => existsSync(join(home, "mods", mod, "mod.json"));
   return {
     ...(has("sleep-tab") ? { sleep_row: true, sleep_chip: tabbar === "sheet-tabs" } : {}),
     ...(has("rename-prefill") ? { rename: true } : {}),
+    ...(has("tab-status") ? { status_row: true, status_chip: tabbar === "sheet-tabs" } : {}),
   };
 }
 
@@ -351,15 +354,20 @@ export function build(home, version) {
 
   const on = features(home, tabbar);
   const menu = cloneMod(MENU, MENU_TO, shippedFiles(home, installed, MENU),
-    [...MENU_HUNKS, ...(on.sleep_row ? SLEEP_MENU_HUNKS : []), ...(on.rename ? RENAME_MENU_HUNKS : [])], version);
-  addFiles(menu, { ...MENU_FILES, ...(on.sleep_row ? SLEEP_MENU_FILES : {}), ...(on.rename ? RENAME_FILES : {}) }, version);
+    [...MENU_HUNKS, ...(on.sleep_row ? SLEEP_MENU_HUNKS : []), ...(on.rename ? RENAME_MENU_HUNKS : []), ...(on.status_row ? STATUS_MENU_HUNKS : [])], version);
+  addFiles(menu, {
+    ...MENU_FILES, ...(on.sleep_row ? SLEEP_MENU_FILES : {}), ...(on.rename ? RENAME_FILES : {}), ...(on.status_row ? STATUS_MENU_FILES : {}),
+  }, version);
   const bar = cloneMod(tabbar, tabbarTo, shippedFiles(home, installed, tabbar),
-    [...TABBAR_HUNKS, ...(on.sleep_chip ? SLEEP_TABBAR_HUNKS : []), ...(on.rename ? RENAME_TABBAR_HUNKS : [])], version);
-  addFiles(bar, { ...(on.sleep_chip ? TABBAR_FILES : {}), ...(on.rename ? RENAME_FILES : {}) }, version);
+    [...TABBAR_HUNKS, ...(on.sleep_chip ? SLEEP_TABBAR_HUNKS : []), ...(on.rename ? RENAME_TABBAR_HUNKS : []), ...(on.status_chip ? STATUS_TABBAR_HUNKS : [])], version);
+  addFiles(bar, {
+    ...(on.sleep_chip ? TABBAR_FILES : {}), ...(on.rename ? RENAME_FILES : {}), ...(on.status_chip ? STATUS_TABBAR_FILES : {}),
+  }, version);
 
   tabbarNodes[0].mod = tabbarTo;
   const notes = swapBlocks(home, layout, tabbarNodes[0]);
   if (on.sleep_row && !on.sleep_chip) notes.push(`the Sleeping chip needs the sheet-tabs tab bar (Herdr 0.1.20); ${tabbar} gets none`);
+  if (on.status_row && !on.status_chip) notes.push(`the status mark and chip need the sheet-tabs tab bar (Herdr 0.1.20); ${tabbar} gets none`);
   const links = linkHandlers(home, layout);
   // Only with a link mod, so a build without one stays byte-identical to the builds before it.
   if (links.length) layout.link_handlers = links;
@@ -368,7 +376,7 @@ export function build(home, version) {
   layout.cloned_from = { name: LAYOUT, version };
   const meta = {
     version, tabbar, mods: [MENU_TO, tabbarTo], layout: LAYOUT_TO,
-    // Only with a feature on, so a build without sleep-tab and rename-prefill stays byte-identical to the builds before it.
+    // Only with a feature on, so a build without sleep-tab, rename-prefill and tab-status stays byte-identical to the builds before it.
     ...(Object.keys(on).length ? { features: on } : {}),
     sources: Object.fromEntries([MENU, tabbar, `layout:${LAYOUT}`].map((k) => [k, installed[k]])),
   };
@@ -544,11 +552,13 @@ function runCheck(home) {
   const drifted = (keys) => keys.filter((k) => !!want[k] !== !!meta.features?.[k]);
   const sleepDrift = drifted(["sleep_row", "sleep_chip"]);
   const renameDrift = drifted(["rename"]);
-  if (!changed.length && !missing.length && !sleepDrift.length && !renameDrift.length) return console.log(`OK ${meta.version}`);
+  const statusDrift = drifted(["status_row", "status_chip"]);
+  if (!changed.length && !missing.length && !sleepDrift.length && !renameDrift.length && !statusDrift.length) return console.log(`OK ${meta.version}`);
   const why = [
     changed.length && `changed since the build: ${changed.join(", ")}`, missing.length && `missing: ${missing.join(", ")}`,
     sleepDrift.length && `sleep-tab ${want.sleep_row ? "installed" : "removed"} since the build (${sleepDrift.join(", ")})`,
     renameDrift.length && `rename-prefill ${want.rename ? "installed" : "removed"} since the build (rename)`,
+    statusDrift.length && `tab-status ${want.status_row ? "installed" : "removed"} since the build (${statusDrift.join(", ")})`,
   ];
   console.log(`STALE built for Herdr ${meta.version}; ${why.filter(Boolean).join("; ")}. Run node overrides/apply.mjs`);
   process.exitCode = 1;

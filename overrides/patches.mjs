@@ -137,11 +137,61 @@ export const RENAME_TABBAR_HUNKS = [
   },
 ];
 
+// With the tab-status mod installed: the "Status" row and its list of states, applied after the move, Sleep and Rename hunks.
+export const STATUS_MENU_HUNKS = [
+  {
+    name: "import the status row",
+    anchor: 'from "./move-tab-menu.js";',
+    replace: 'from "./move-tab-menu.js";\nimport { statusItems, statusIcon } from "./tab-status-menu.js";',
+  },
+  {
+    name: "the status row before the move row",
+    anchor: "...moveItems(tg), ",
+    replace: "...statusItems(tg), ...moveItems(tg), ",
+  },
+  {
+    name: "the status row draws its own icon",
+    anchor: 'if (command === "move-tab") return moveIcon(args);',
+    replace: 'if (command === "move-tab") return moveIcon(args);\n  if (command === "tab-status") return statusIcon();',
+  },
+  {
+    name: "the status row ends in a chevron",
+    anchor: 'it[1] === "move-tab" ? moveTrail(t)',
+    replace: 'it[1] === "move-tab" || it[1] === "tab-status" ? moveTrail(t)',
+  },
+];
+
+// With tab-status installed and the sheet-tabs tab bar (Herdr 0.1.20): the mark left of a tab's name and the status chip, applied after the Sleep and Rename hunks.
+export const STATUS_TABBAR_HUNKS = [
+  {
+    name: "import the status mark and chip",
+    anchor: '} from "./sidebar.js";',
+    replace: '} from "./sidebar.js";\nimport { statusMark, statusChip, statusWidth } from "./tab-status-bar.js";',
+  },
+  {
+    name: "the status mark left of the tab name",
+    anchor: ".child(div().min_w(0).max_w(170).truncate().child(name))",
+    replace: ".children(statusMark(c.id))\n        .child(div().min_w(0).max_w(170).truncate().child(name))",
+  },
+  {
+    name: "the status chip takes its room from the tabs",
+    anchor: "captionWidth - 28",
+    replace: "captionWidth - 28 - statusWidth(compact)",
+  },
+  {
+    name: "the status chip before the Sleeping chip",
+    anchor: ".child(div().flex_1())",
+    replace: ".child(div().flex_1())\n      .child(statusChip(compact))",
+  },
+];
+
 // Our own files, copied into the generated menu and tab bar (repo path -> file name there).
 export const MENU_FILES = { "overrides/move-tab-menu.js": "move-tab-menu.js", "mods/move-tab/move.js": "move.js" };
 export const SLEEP_MENU_FILES = { "overrides/sleep-tab-menu.js": "sleep-tab-menu.js", "mods/sleep-tab/sleep.js": "sleep.js" };
 export const TABBAR_FILES = { "overrides/sleep-tab-bar.js": "sleep-tab-bar.js", "mods/sleep-tab/sleep.js": "sleep.js" };
 export const RENAME_FILES = { "overrides/rename-open.js": "rename-open.js" };
+export const STATUS_MENU_FILES = { "overrides/tab-status-menu.js": "tab-status-menu.js", "mods/tab-status/status.js": "status.js" };
+export const STATUS_TABBAR_FILES = { "overrides/tab-status-bar.js": "tab-status-bar.js", "mods/tab-status/status.js": "status.js" };
 
 // The line of move-tab-menu.js that the build replaces with the version it built for.
 export const STAMP_ANCHOR = "const STAMP = null;";

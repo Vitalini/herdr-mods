@@ -17,7 +17,9 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { menuEntries, RUNNER, runnerArgs } from "../mods/move-tab/move.js";
 import { build, fnv, layoutFingerprints } from "../overrides/apply.mjs";
-import { MENU_HUNKS, RENAME_MENU_HUNKS, RENAME_TABBAR_HUNKS, SLEEP_MENU_HUNKS, SLEEP_TABBAR_HUNKS, TABBAR_ANCHOR } from "../overrides/patches.mjs";
+import {
+  MENU_HUNKS, RENAME_MENU_HUNKS, RENAME_TABBAR_HUNKS, SLEEP_MENU_HUNKS, SLEEP_TABBAR_HUNKS, STATUS_MENU_HUNKS, STATUS_TABBAR_HUNKS, TABBAR_ANCHOR,
+} from "../overrides/patches.mjs";
 import * as fake from "./fake-app.mjs";
 
 const FAKE = new URL("./fake-app.mjs", import.meta.url).href;
@@ -104,6 +106,9 @@ registerHooks({
     }
     if (specifier === "./sleep.js" && /\/overrides\/sleep-tab-(menu|bar)\.js$/.test(context.parentURL ?? "")) {
       return { url: new URL("../mods/sleep-tab/sleep.js", import.meta.url).href, shortCircuit: true };
+    }
+    if (specifier === "./status.js" && /\/overrides\/tab-status-(menu|bar)\.js$/.test(context.parentURL ?? "")) {
+      return { url: new URL("../mods/tab-status/status.js", import.meta.url).href, shortCircuit: true };
     }
     return next(specifier, context);
   },
@@ -542,7 +547,7 @@ await test("the move row ends in a chevron, as a row that opens a list does", ()
 const TAB_MENU = [["Rename", "tab.rename", { id: "t2" }], ["New tab", "tab.new", { space: "s1" }], ["Move to space", "move-tab", { tab: "t2", list: true }], ["Close", "tab.close", { id: "t2" }]];
 const MOVE = 2;
 const words = (node) => fake.textOf(node).split(/\s+/).filter(Boolean).join(" ");
-function menuView({ pointer = { x: 100, y: 40 }, viewport = { width: 1400, height: 900 }, props: p = { overlay: "o1" } } = {}) {
+function menuView({ pointer = { x: 100, y: 40 }, viewport = { width: 1400, height: 900 }, props: p = { overlay: "o1" }, list = TAB_MENU } = {}) {
   fake.reset({ ...world(), focused: { space: "s1", tab: "t1" }, props: p });
   const timers = [];
   const view = { at: 0, redraws: 0 };
@@ -553,11 +558,11 @@ function menuView({ pointer = { x: 100, y: 40 }, viewport = { width: 1400, heigh
     viewport_size: () => viewport,
     stop_propagation() {},
   };
-  const hover = (i, on) => menu.hoverMove(view, i, TAB_MENU[i], on, cx);
-  const key = (k) => menu.moveKey(view, { key: k }, TAB_MENU, cx);
+  const hover = (i, on) => menu.hoverMove(view, i, list[i], on, cx);
+  const key = (k) => menu.moveKey(view, { key: k }, list, cx);
   // `choose` of the generated menu: the move row opens the list, any other row chooses once.
-  const choose = (i) => menu.openSide(view, i, TAB_MENU[i], cx) || menu.chooseOnce(view);
-  const frame = () => menu.moveFrame(view, cx, () => fake.div().child("MENU"), TAB_MENU).node;
+  const choose = (i) => menu.openSide(view, i, list[i], cx) || menu.chooseOnce(view);
+  const frame = () => menu.moveFrame(view, cx, () => fake.div().child("MENU"), list).node;
   return { view, cx, timers, hover, key, choose, frame, pending: () => timers.filter((t) => !t.cancelled) };
 }
 
@@ -791,6 +796,129 @@ await test("the Rename rows close the menu and open rename-prefill for that tab 
   assert.deepEqual(fake.app.overlays, [renameOpen.renameSpec("tab", "t2"), renameOpen.renameSpec("space", "s1")]);
   assert.deepEqual(renameOpen.renameSpec("tab", "t2"), { mod: "rename-prefill", kind: "popup", width: 380, height: 200, props: { kind: "tab", id: "t2" } });
   assert.deepEqual(fake.app.log, [], "no tab.rename or space.rename runs");
+});
+
+// ---- the Status row, its list of states, the tab mark and the status chip ----
+
+const statusMenu = await import("../overrides/tab-status-menu.js");
+const statusBar = await import("../overrides/tab-status-bar.js");
+
+// The tab menu with the Status row before the move row, as the generated menu has it with tab-status installed.
+const STATUS_MENU = [TAB_MENU[0], TAB_MENU[1], ["Status", "tab-status", { tab: "t2", list: true }], TAB_MENU[2], TAB_MENU[3]];
+const ST = 2;
+const label = (terminal, value) => { fake.app.terminals.find((t) => t.address === terminal).labels = { "tab-status": value }; };
+
+await test("the Status row is there for any tab on this computer, and for no other tab", () => {
+  fake.reset({ ...sleepWorld(), props: { overlay: "o1" } });
+  assert.deepEqual(statusMenu.statusItems({ id: "t1", space: "s1" }), [["Status", "tab-status", { tab: "t1", list: true }]]);
+  assert.deepEqual(statusMenu.statusItems({ id: "t4", space: "s2" }), [["Status", "tab-status", { tab: "t4", list: true }]]);
+  assert.deepEqual(statusMenu.statusItems({ id: "t6", space: "r1" }), [], "a tab on another machine");
+  assert.deepEqual(statusMenu.statusItems(undefined), []);
+  assert.equal(statusMenu.statusIcon(), "mods/workspace-chrome/circle-check.svg");
+});
+
+await test("the Status row opens the states beside the menu; a check on the tab's own state, its mark on the others, Clear under a rule only when set", () => {
+  const m = menuView({ list: STATUS_MENU });
+  m.choose(ST);
+  assert.equal(m.view.moveOpen, true);
+  let list = m.frame().kids[1];
+  assert.equal(words(list), "Waits for you Ready to merge Done");
+  assert.equal(fake.nodesOf(list).filter((n) => n.bg === "border").length, 0, "no rule without Clear");
+  assert.equal(fake.iconOf(fake.findRow(list, "Waits")), undefined, "a mark, not an icon");
+  assert.ok(fake.nodesOf(fake.findRow(list, "Waits")).some((n) => n.bg === "ansi3"), "the wait mark");
+  label("term2", "ready");
+  list = m.frame().kids[1];
+  assert.equal(words(list), "Waits for you Ready to merge Done Clear");
+  assert.match(fake.iconOf(fake.findRow(list, "Ready")), /workspace-chrome\/check\.svg$/);
+  assert.match(fake.iconOf(fake.findRow(list, "Clear")), /workspace-chrome\/x\.svg$/);
+  const rules = fake.nodesOf(list).filter((n) => n.bg === "border");
+  assert.equal(rules.length, 1);
+  assert.ok(fake.nodesOf(list).some((n) => n.kids.includes(rules[0]) && fake.textOf(n).trim() === "Clear"));
+});
+
+await test("a state picked sets it on the tab's terminals and closes the menu once; Clear clears; the current state changes nothing", async () => {
+  const m = menuView({ list: STATUS_MENU });
+  m.choose(ST);
+  const ready = fake.findClick(m.frame().kids[1], "Ready");
+  ready(null, m.cx);
+  ready(null, m.cx);
+  assert.deepEqual(fake.app.hc, [["label", "term2", "tab-status=ready"]]);
+  assert.deepEqual(fake.app.closed, ["o1"]);
+  assert.deepEqual(fake.moves(), []);
+  const clear = menuView({ list: STATUS_MENU });
+  label("term2", "wait");
+  clear.choose(ST);
+  fake.findClick(clear.frame().kids[1], "Clear")(null, clear.cx);
+  assert.deepEqual(fake.app.hc, [["label", "term2", "tab-status="]]);
+  const same = menuView({ list: STATUS_MENU });
+  label("term2", "wait");
+  same.choose(ST);
+  fake.findClick(same.frame().kids[1], "Waits")(null, same.cx);
+  assert.deepEqual(fake.app.hc, []);
+  assert.deepEqual(fake.app.closed, ["o1"]);
+  // A failed call says so.
+  const failed = menuView({ list: STATUS_MENU });
+  fake.app.hcResult = { code: 1, stdout: "", stderr: "no" };
+  failed.choose(ST);
+  fake.findClick(failed.frame().kids[1], "Done")(null, failed.cx);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(fake.app.toasts[0]?.title, "Tab status");
+});
+
+await test("keys on the Status row: Right opens the states on the tab's own one, Down and Enter pick the next", () => {
+  const m = menuView({ list: STATUS_MENU });
+  label("term2", "ready");
+  m.view.at = ST;
+  assert.equal(m.key("right"), true);
+  assert.equal(m.view.moveAt, 1, "on Ready to merge");
+  m.key("down");
+  m.key("enter");
+  assert.deepEqual(fake.app.hc, [["label", "term2", "tab-status=done"]]);
+});
+
+await test("with the Status row above it the move row still opens the space list; resting on the other row switches the list", () => {
+  const m = menuView({ list: STATUS_MENU });
+  m.choose(ST + 1);
+  assert.equal(words(m.frame().kids[1]), "Alpha Beta Gamma");
+  m.hover(ST, true);
+  assert.equal(m.pending()[0].ms, 300, "the open list's own row does not, another list row does");
+  m.pending()[0].fire();
+  assert.equal(m.view.at, ST);
+  assert.equal(words(m.frame().kids[1]), "Waits for you Ready to merge Done");
+  m.hover(ST, true);
+  assert.equal(m.pending().length, 0, "back on the open row: nothing to start");
+  const probe = menuView({ list: STATUS_MENU, props: { overlay: "o1", listOpen: true } });
+  assert.equal(words(probe.frame().kids[1]), "Alpha Beta Gamma", "the probe opens the move list");
+});
+
+await test("the tab mark: a square for a set state, none without one", () => {
+  fake.reset({ ...world(), props: null });
+  assert.deepEqual(statusBar.statusMark("t2"), []);
+  label("term2", "wait");
+  const [mark] = statusBar.statusMark("t2");
+  assert.equal(mark.node.bg, "ansi3");
+  label("term4b", "done");
+  assert.equal(statusBar.statusMark("t4")[0].node.bg, undefined, "done is an outline");
+  label("term4a", "ready");
+  assert.equal(statusBar.statusMark("t4")[0].node.bg, "ansi2", "the most urgent state of the tab");
+});
+
+await test("the chip counts Ready and Waits over all spaces, the count alone when compact, hidden at zero; a click opens the list", () => {
+  fake.reset({ ...world(), props: null });
+  assert.equal(words(statusBar.statusChip(false).node), "");
+  assert.equal(statusBar.statusWidth(false), 0);
+  label("term2", "wait");
+  label("term3", "ready");
+  label("term5", "ready");
+  label("term1", "done");
+  assert.equal(words(statusBar.statusChip(false).node), "Ready 2 · Waits 1");
+  assert.equal(words(statusBar.statusChip(true).node), "2 · 1");
+  assert.ok(statusBar.statusWidth(false) > statusBar.statusWidth(true) && statusBar.statusWidth(true) > 0);
+  label("term3", "");
+  label("term5", "done");
+  assert.equal(words(statusBar.statusChip(false).node), "Waits 1", "a part at zero is left out");
+  fake.findClick(statusBar.statusChip(false).node, "Waits")(null, {});
+  assert.deepEqual(fake.app.log, [["run", "mod.open", { name: "tab-status" }]]);
 });
 
 // ---- overrides/apply.mjs in temporary homes ----
@@ -1382,6 +1510,84 @@ function renameCases(src) {
   ]);
 }
 
+const installStatus = (home) => cpSync(join(REPO, "mods/tab-status"), join(home, "mods/tab-status"), { recursive: true });
+
+// With tab-status installed: the Status row in the menu, the mark and the chip in a sheet-tabs tab bar, the features in overrides.json, and --check tracking them.
+function statusCases(src) {
+  const version = src.ownVersion ? null : src.version;
+  const tabbar = tabbarOf(src);
+  const chipped = tabbar === "sheet-tabs";
+  const clone = `${tabbar}-move-tab`;
+  const read = (home, path) => readFileSync(join(home, path), "utf8");
+  return Promise.all([
+    test(`[${src.name}] tab-status adds the Status row${chipped ? ", the mark and the chip" : ""}; --check follows it; without it the build is byte-identical`, async () => {
+      const home = newHome(src);
+      assert.equal(apply(home, version).code, 0);
+      const before = generated(home);
+      for (const dir of ["mods/menu-move-tab", `mods/${clone}`]) {
+        for (const f of readdirSync(join(home, dir))) assert.ok(!f.includes("status"), `${dir}/${f}`);
+        assert.ok(!/status(Items|Mark|Chip)|tab-status/.test(read(home, `${dir}/main.js`)), `${dir}/main.js`);
+      }
+
+      installStatus(home);
+      const stale = apply(home, version, "--check");
+      assert.equal(stale.code, 1);
+      const want = chipped ? "status_row, status_chip" : "status_row";
+      assert.ok(stale.out.includes(`tab-status installed since the build (${want})`), stale.out);
+      const built = apply(home, version);
+      assert.equal(built.code, 0, built.out);
+      assert.equal(built.out.includes("the status mark and chip need the sheet-tabs tab bar"), !chipped, built.out);
+      const menuJs = read(home, "mods/menu-move-tab/main.js");
+      for (const h of STATUS_MENU_HUNKS) assert.ok(once(menuJs, h.replace), `menu: ${h.name}`);
+      assert.equal(read(home, "mods/menu-move-tab/tab-status-menu.js"), read(REPO, "overrides/tab-status-menu.js"));
+      assert.equal(read(home, "mods/menu-move-tab/status.js"), read(REPO, "mods/tab-status/status.js"));
+      const barJs = read(home, `mods/${clone}/main.js`);
+      for (const h of STATUS_TABBAR_HUNKS) assert.equal(once(barJs, h.replace), chipped, `tab bar: ${h.name}`);
+      assert.equal(existsSync(join(home, `mods/${clone}/tab-status-bar.js`)), chipped);
+      assert.deepEqual(JSON.parse(read(home, "mods/menu-move-tab/overrides.json")).features, { status_row: true, status_chip: chipped });
+      assert.equal(apply(home, version, "--check").out, `OK ${src.version}`);
+
+      // The generated menu: Status sits before Move to space, ends in a chevron and opens the states.
+      const { menu, cx } = await generatedMenu(home, `${src.name}-status`);
+      const panel = menu.menuPanel(cx).node;
+      const text = words(panel);
+      assert.ok(text.indexOf("Status") >= 0 && text.indexOf("Status") < text.indexOf("Move to space"), text);
+      assert.match(fake.iconOf(fake.findRow(panel, "Status")), /workspace-chrome\/circle-check\.svg$/);
+      fake.findClick(panel, "Status")(null, cx);
+      assert.equal(words(menu.render(cx).node.kids[1]), "Waits for you Ready to merge Done");
+      fake.findClick(menu.render(cx).node.kids[1], "Ready")(null, cx);
+      assert.deepEqual(fake.app.hc, [["label", "term2", "tab-status=ready"]]);
+
+      rmSync(join(home, "mods/tab-status"), { recursive: true });
+      assert.ok(apply(home, version, "--check").out.includes(`tab-status removed since the build (${want})`));
+      assert.equal(apply(home, version).code, 0);
+      assert.equal(generated(home), before, "removed again: the build is byte for byte the one without tab-status");
+    }),
+    test(`[${src.name}] tab-status with sleep-tab and rename-prefill: all rows, Status before Move, the status chip before the Sleeping chip`, () => {
+      const home = newHome(src);
+      installSleep(home);
+      installRename(home);
+      installStatus(home);
+      const built = apply(home, version);
+      assert.equal(built.code, 0, built.out);
+      const menuJs = read(home, "mods/menu-move-tab/main.js");
+      assert.ok(once(menuJs, "...statusItems(tg), ...moveItems(tg), ...sleepItems(tg), "), "Status, Move to space, Sleep");
+      for (const f of ["status.js", "sleep.js", "rename-open.js", "tab-status-menu.js"]) assert.ok(existsSync(join(home, "mods/menu-move-tab", f)), f);
+      if (chipped) {
+        const barJs = read(home, `mods/${clone}/main.js`);
+        assert.ok(once(barJs, "captionWidth - 28 - statusWidth(compact) - sleepWidth(space, compact)"));
+        assert.ok(barJs.indexOf("statusChip(compact)") < barJs.indexOf("sleepChip(space, compact)"), "the status chip first");
+        assert.ok(barJs.indexOf(".children(statusMark(c.id))") < barJs.indexOf(".child(div().min_w(0).max_w(170).truncate().child(name))"));
+        assert.ok(barJs.indexOf(".child(div().min_w(0).max_w(170).truncate().child(name))") < barJs.indexOf('c.status === "working"'), "the mark left of the name, Herdr's marks right of it");
+      }
+      assert.equal(apply(home, version, "--check").out, `OK ${src.version}`);
+    }),
+  ]);
+}
+
+// The status hunks after every combination of the Sleep and Rename hunks, as apply.mjs orders them.
+const combos = [[false, false], [true, false], [false, true], [true, true]];
+
 const sources = [];
 if (existsSync(join(REAL_HOME, "installed.json"))) sources.push(sourceFromInstalled());
 else skipped.push("installed (no Herdr home)");
@@ -1419,6 +1625,46 @@ for (const src of sources.filter((s) => s.name.startsWith("v"))) {
     assert.ok(once(barJs, TABBAR_ANCHOR), "tab bar");
     for (const h of RENAME_TABBAR_HUNKS) assert.ok(once(barJs, h.anchor), `tab bar: ${h.name}`);
     if (tabbarOf(src) === "sheet-tabs") for (const h of SLEEP_TABBAR_HUNKS) assert.ok(once(barJs, h.anchor), `tab bar: ${h.name}`);
+  });
+  await test(`[${src.name}] every status anchor is found once after the move hunks with and without the Sleep and Rename hunks`, () => {
+    const applied = (text, hunks) => hunks.reduce((t, h) => {
+      assert.ok(once(t, h.anchor), h.name);
+      return t.replace(h.anchor, () => h.replace);
+    }, text);
+    const sheet = tabbarOf(src) === "sheet-tabs";
+    for (const [sleep, rename] of combos) {
+      const menuJs = applied(src.files["mods/menu/main.js"].toString(),
+        [...MENU_HUNKS, ...(sleep ? SLEEP_MENU_HUNKS : []), ...(rename ? RENAME_MENU_HUNKS : [])]);
+      for (const h of STATUS_MENU_HUNKS) assert.ok(once(menuJs, h.anchor), `menu (sleep ${sleep}, rename ${rename}): ${h.name}`);
+      if (!sheet) continue;
+      const barJs = applied(src.files[`mods/${tabbarOf(src)}/main.js`].toString(),
+        [...(sleep ? SLEEP_TABBAR_HUNKS : []), ...(rename ? RENAME_TABBAR_HUNKS : [])]);
+      for (const h of STATUS_TABBAR_HUNKS) assert.ok(once(barJs, h.anchor), `tab bar (sleep ${sleep}, rename ${rename}): ${h.name}`);
+    }
+  });
+}
+
+// In memory, for every combination of sleep-tab and rename-prefill: tab-status builds, with the mark and the chip only in sheet-tabs.
+for (const src of sources) {
+  await test(`[${src.name}] with tab-status the build adds the Status row with every combination of sleep-tab and rename-prefill`, () => {
+    const chipped = tabbarOf(src) === "sheet-tabs";
+    for (const [sleep, rename] of combos) {
+      const home = newHome(src);
+      installStatus(home);
+      if (sleep) installSleep(home);
+      if (rename) installRename(home);
+      const out = build(home, src.version);
+      assert.deepEqual(out.meta.features, {
+        ...(sleep ? { sleep_row: true, sleep_chip: chipped } : {}), ...(rename ? { rename: true } : {}), status_row: true, status_chip: chipped,
+      });
+      const menu = out.mods["menu-move-tab"];
+      const bar = out.mods[`${tabbarOf(src)}-move-tab`];
+      for (const h of STATUS_MENU_HUNKS) assert.ok(once(menu["main.js"].toString(), h.replace), `menu: ${h.name}`);
+      for (const h of STATUS_TABBAR_HUNKS) assert.equal(once(bar["main.js"].toString(), h.replace), chipped, `tab bar: ${h.name}`);
+      assert.ok(menu["tab-status-menu.js"] && menu["status.js"]);
+      assert.equal(!!bar["tab-status-bar.js"] && !!bar["status.js"], chipped);
+      assert.equal(out.notes.some((n) => n.includes("the status mark and chip need the sheet-tabs tab bar")), !chipped, out.notes.join("; "));
+    }
   });
 }
 
@@ -1501,6 +1747,7 @@ for (const src of sources) {
   await addCases(src);
   if (tabbarOf(src) === "sheet-tabs") await sleepCases(src);
   await renameCases(src);
+  await statusCases(src);
 }
 
 const v18 = sources.find((s) => s.name === "v0.1.18");
