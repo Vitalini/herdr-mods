@@ -79,10 +79,19 @@ export function labelArgs(address, value) {
   return ["label", address, `${KEY}=${value ?? ""}`];
 }
 
-// Sets (or with null clears) the state on every terminal of the tab, read at the call; resolves with the addresses whose call failed.
+// The terminal a set state goes on, so the session's own prompt hook clears it: the tab's Claude pane, else its focused pane, else its first.
+function markTarget(tabPanes) {
+  const claude = tabPanes.filter((p) => p.program?.key === "claude" || p.app === "claude-code");
+  return (claude.find((p) => p.focused) ?? claude[0] ?? tabPanes.find((p) => p.focused) ?? tabPanes[0])?.terminal ?? null;
+}
+
+// Sets the state on one terminal of the tab and clears the others (with null clears them all), read at the call; resolves with the addresses whose call failed.
 export async function setTabStatus(tabId, value) {
-  const addresses = [...new Set(panes().filter((p) => p.tab === tabId && p.terminal).map((p) => p.terminal))];
-  const calls = addresses.map((a) => labelArgs(a, value));
+  if (value && !parse(value)) throw new Error(`tab-status: no state "${value}"`);
+  const tabPanes = panes().filter((p) => p.tab === tabId && p.terminal);
+  const target = value ? markTarget(tabPanes) : null;
+  const addresses = [...new Set(tabPanes.map((p) => p.terminal))];
+  const calls = addresses.map((a) => labelArgs(a, a === target ? value : null));
   const results = await Promise.all(calls.map((args) => hc(args).catch(() => null)));
   return addresses.filter((_a, i) => results[i]?.code !== 0);
 }

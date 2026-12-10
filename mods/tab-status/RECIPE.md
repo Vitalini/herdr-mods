@@ -12,7 +12,7 @@ A tab says what it needs from you. A Claude Code session, or you from the right-
 ## How it behaves
 
 - **Label.** The state is the core label `tab-status=wait|ready|done` on a terminal; any other value is no state. A tab's state is the most urgent among its terminals (wait > ready > done). No tab id is stored, so a moved tab keeps its mark and a closed tab needs no cleanup.
-- **Set.** A session runs `[ -z "$HC_TERMINAL_ID" ] || hc label "$HC_TERMINAL_ID" tab-status=<value>`; `tab-status=` clears. The menu pick runs `hc label <address> tab-status=<value>` for every terminal of the tab, read at the pick; a failed call shows a toast.
+- **Set.** A session runs `[ -z "$HC_TERMINAL_ID" ] || hc label "$HC_TERMINAL_ID" tab-status=<value>`; `tab-status=` clears. The menu pick, read at the pick, puts `tab-status=<value>` on one terminal of the tab (its Claude pane, else the focused pane) and `tab-status=` on the others, so the session's prompt hook clears it; Clear clears every terminal; a failed call shows a toast.
 - **Live.** The core sends a `labels` event, Herdr updates `terminals()`, and the mark, chip and list render again. No timer, no poll.
 - **List keys.** Up/Down wrap, Enter or a click runs `space.select` and `tab.select` for the tab as it is now, then closes; a tab closed meanwhile gives the toast "That tab is closed." and the list stays. Esc or a press outside closes. On close the list writes `shared("tab-status.closed-at")`; a chip click within 300 ms of it does not open the list again.
 - **Clear on prompt.** `extras/claude-code/tab-status-clear.sh`, a `UserPromptSubmit` hook: with `HC_TERMINAL_ID` set and `hc` on PATH it starts `hc label "$HC_TERMINAL_ID" tab-status=` in the background, prints nothing and exits 0.

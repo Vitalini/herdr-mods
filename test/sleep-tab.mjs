@@ -664,14 +664,43 @@ await test("a wake puts the kept mark back on the new tab's terminal; an entry w
   assert.deepEqual(labels(), []);
 });
 
-await test("a wake into the tab that already runs the session puts the mark back on that tab", async () => {
+await test("a wake into a tab where the session already runs, resumed by hand, puts no old mark on it", async () => {
   const hm = home();
   await open(hm, { sleep: "t1" }, marked(hm, "wait"));
   const [e] = list().entries;
   fake.app.terminals.push({ address: "t5", state: "live", foreground: { pid: 7000, argv: ["claude", "--resume", ID] } });
   fake.app.panes.push({ pane: "p5", tab: "t3", terminal: "t5", cwd: hm.folder, program: { key: "claude" } });
   await openList(hm, { space: "s1", select: e.id, wake: true });
-  assert.deepEqual(labels(), [["label", "t9", "tab-status=wait"], ["label", "t5", "tab-status=wait"]], "every terminal of that tab");
+  assert.ok(writes().includes("tab.select t3"), writes().join(" "));
+  assert.deepEqual(labels(), [], "that session ran on since the sleep, so the kept mark is stale");
+});
+
+await test("a marked wake whose new tab shows no terminal within the limit still opens that tab and drops the entry, without the mark", async () => {
+  const hm = home();
+  await open(hm, { sleep: "t1" }, marked(hm, "ready"));
+  const [e] = list().entries;
+  // Herdr shows the new tab, but its pane gets no terminal.
+  fake.app.panes.push = function (p) { return Array.prototype.push.call(this, { ...p, terminal: null }); };
+  await openList(hm, { space: "s1", select: e.id, wake: true });
+  assert.ok(writes().includes("tab.select new1"), writes().join(" "));
+  assert.equal(list().entries.length, 0, "the entry is gone, so a second wake cannot start the session twice");
+  assert.deepEqual(labels(), []);
+  assert.ok(!fake.app.toasts.some((t) => /Wake failed/.test(t.title)), JSON.stringify(fake.app.toasts));
+});
+
+await test("a failing label call at wake still drops the entry and closes the popup", async () => {
+  const hm = home();
+  await open(hm, { sleep: "t1" }, marked(hm, "wait"));
+  const [e] = list().entries;
+  // The label call throws at once, as a broken hc would.
+  fake.app.hc.push = function (a) {
+    if (a[0] === "label") throw new Error("hc is gone");
+    return Array.prototype.push.call(this, a);
+  };
+  await openList(hm, { space: "s1", select: e.id, wake: true });
+  assert.ok(writes().includes("tab.select new1"), writes().join(" "));
+  assert.equal(list().entries.length, 0, "the entry is dropped");
+  assert.deepEqual(fake.app.closed, ["o2"], "the popup closes");
 });
 
 await test("the list shows a kept mark only while tab-status is installed", async () => {

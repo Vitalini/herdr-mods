@@ -136,11 +136,11 @@ await test("the hc arguments set a state, and an empty value or null clears it",
   assert.throws(() => S.labelArgs("t4", "ready x=1"));
 });
 
-await test("setting a tab's status labels every terminal of the tab, remote addresses as they are", async () => {
+await test("setting a tab's status labels one terminal of the tab and clears the others, remote addresses as they are", async () => {
   const w = world();
   fake.reset(w);
   assert.deepEqual(await S.setTabStatus("a", "ready"), []);
-  assert.deepEqual(fake.app.hc, [["label", "t1", "tab-status=ready"], ["label", "t2", "tab-status=ready"]]);
+  assert.deepEqual(fake.app.hc, [["label", "t1", "tab-status=ready"], ["label", "t2", "tab-status="]]);
   fake.app.hc = [];
   await S.setTabStatus("box/f", "done");
   assert.deepEqual(fake.app.hc, [["label", "box/t7", "tab-status=done"]]);
@@ -166,6 +166,37 @@ await test("setting reads the tab's terminals at the call, and returns the addre
   assert.deepEqual(await S.setTabStatus("a", "wait"), ["t1", "t2", "t8"]);
   assert.equal(fake.app.hc.length, 3);
   await assert.rejects(() => S.setTabStatus("a", "urgent"));
+  await assert.rejects(() => S.setTabStatus("gone", "urgent"), "an unknown state is refused even for a tab without terminals");
+});
+
+// Applies the recorded `hc label` calls to the fake terminals, as Herdr does.
+function applyLabels() {
+  for (const [, address, kv] of fake.app.hc) {
+    const t = fake.app.terminals.find((x) => x.address === address);
+    const value = kv.slice(`${S.KEY}=`.length);
+    if (value) t.labels = { ...t.labels, [S.KEY]: value };
+    else delete t.labels?.[S.KEY];
+  }
+  fake.app.hc = [];
+}
+
+await test("a mark set from the menu on a tab with a shell pane and a Claude pane goes on the Claude terminal, so the prompt hook's clear of that terminal ends it", async () => {
+  const w = world();
+  w.panes = [{ ...pane("ps", "a", "t1"), program: { key: "shell" }, focused: true }, pane("pa2", "a", "t2")];
+  w.terminals = [term("t1", "wait"), term("t2")];
+  fake.reset(w);
+  await S.setTabStatus("a", "ready");
+  assert.deepEqual(fake.app.hc, [["label", "t1", "tab-status="], ["label", "t2", "tab-status=ready"]]);
+  applyLabels();
+  assert.equal(S.tabStatus("a", fake.app.panes, fake.app.terminals), "ready", "the other pane's older wait is cleared");
+  fake.app.hc.push(["label", "t2", "tab-status="]);
+  applyLabels();
+  assert.equal(S.tabStatus("a", fake.app.panes, fake.app.terminals), null, "the hook in the Claude pane clears the tab");
+  w.panes = [{ ...pane("ps", "a", "t1"), program: { key: "shell" } }, { ...pane("pz", "a", "t3"), program: { key: "shell" }, focused: true }];
+  w.terminals.push(term("t3"));
+  fake.reset(w);
+  await S.setTabStatus("a", "done");
+  assert.deepEqual(fake.app.hc, [["label", "t1", "tab-status="], ["label", "t3", "tab-status=done"]], "without Claude: the focused pane");
 });
 
 await test("the mark: a filled square for wait and ready, an outline for done, nothing without a state", () => {

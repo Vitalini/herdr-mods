@@ -90,9 +90,9 @@ The paths above use the default app folder `~/.config/herdr-app`. If you set `HE
 How it works:
 
 - The mark is the core label `tab-status` on the tab's terminal, so it stays when you move the tab to another space or restart the app, and it goes with the terminal when the tab closes.
-- A tab with several marked terminals shows the most urgent: wait, then ready, then done. The menu row marks every terminal of the tab.
+- A tab with several marked terminals shows the most urgent: wait, then ready, then done. The menu row marks one terminal of the tab, its Claude pane (else the focused pane), and clears the others, so the prompt hook of that session clears the mark; "Clear" clears every terminal.
 - The hook clears the label of its own terminal, in the background: it prints nothing, always exits 0 and never waits for `hc`.
-- With `sleep-tab` installed, a sleep keeps the tab's mark in its entry (`tab_status` in the shared key `sleep-tab.tabs`), and the wake puts it back on the new tab's terminals. The list and the chip count sleeping tabs that wait or are ready. Each mod works without the other: neither imports the other's code.
+- With `sleep-tab` installed, a sleep keeps the tab's mark in its entry (`tab_status` in the shared key `sleep-tab.tabs`), and the wake puts it back on the new tab's terminal. A session that was resumed by hand and runs elsewhere gets no old mark when its entry is woken. The list and the chip count sleeping tabs that wait or are ready. Each mod works without the other: neither imports the other's code.
 
 ## Limits
 
@@ -100,7 +100,7 @@ How it works:
 - A subagent runs in the same terminal as its session: only the rule above keeps it from marking the tab.
 - A tab that slept before this version of `sleep-tab` has no kept mark.
 - With `sleep-tab` removed while entries are left in its shared key, those entries still count in the chip, and a sleeping row cannot wake.
-- The hook clears only its own terminal. A mark set from the menu on a tab with two panes stays on the other pane.
+- The hook clears only its own terminal. When Herdr does not report a tab's Claude pane as Claude, the menu marks the focused pane, and the hook does not clear that mark; use "Clear".
 
 ## Test
 

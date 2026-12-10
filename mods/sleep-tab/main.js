@@ -263,8 +263,8 @@ export default class SleepTab extends View {
     if (pane) {
       const space = spaces().find((s) => s.tabs.some((t) => t.id === pane.tab));
       if (space) run("space.select", { id: space.id });
+      // The session was resumed by hand and ran on since the sleep, so its kept mark is stale.
       run("tab.select", { id: pane.tab });
-      this.restoreStatus(e, pane.tab);
       this.forget(e, false);
       return this.close();
     }
@@ -283,11 +283,12 @@ export default class SleepTab extends View {
       for (;;) {
         await cx.sleep(100);
         const tab = spaces().find((s) => s.id === space.id)?.tabs.find((t) => !before.has(t.id) && (!e.tab_named || t.name === e.tab_name));
-        // A kept mark waits for the new tab's terminal too.
-        if (tab && (!S.statusMark(e.tab_status) || panes().some((p) => p.tab === tab.id && p.terminal))) {
+        const terminal = tab && panes().find((p) => p.tab === tab.id && p.terminal)?.terminal;
+        // A kept mark waits for the new tab's terminal too, but never past the limit: the tab is there, only its mark is lost.
+        if (tab && (terminal || !S.statusMark(e.tab_status) || Date.now() > this.waking.until)) {
           run("space.select", { id: space.id });
           run("tab.select", { id: tab.id });
-          this.restoreStatus(e, tab.id);
+          if (terminal) this.restoreStatus(e, terminal);
           this.forget(e, !!argv);
           return this.close();
         }
@@ -302,9 +303,12 @@ export default class SleepTab extends View {
     });
   }
 
-  restoreStatus(e, tabId) {
+  // Puts the kept mark on the session's terminal, where its prompt hook clears it.
+  restoreStatus(e, terminal) {
     if (!S.statusMark(e.tab_status)) return;
-    for (const p of panes()) if (p.tab === tabId && p.terminal) hc(["label", p.terminal, `${S.STATUS_KEY}=${e.tab_status}`]).catch(() => null);
+    try {
+      hc(["label", terminal, `${S.STATUS_KEY}=${e.tab_status}`]).catch(() => null);
+    } catch {}
   }
 
   // Drops an entry and its files; `copyStays`: the woken tab's own command still needs the copy.
