@@ -26,7 +26,7 @@ Mods for [Herdr](https://herdr.dev), the terminal app. Each mod is one folder un
 
 ## Requirements
 
-- Herdr 0.1.20. `move-tab` is tested on 0.1.18 and 0.1.20, `reopen-tab` on 0.1.18 (its recording also on 0.1.20), `sleep-tab`, `rename-prefill`, `tab-status` and `jira-pane-links` on 0.1.20.
+- Herdr 0.1.20 or 0.1.21. The generated tab bar and menu (`overrides/apply.mjs`) build on 0.1.18, 0.1.20 and 0.1.21 (offline tests and `herdr-app check` on 0.1.21). `move-tab` is tested on 0.1.18 and 0.1.20, `reopen-tab` on 0.1.18 (its recording also on 0.1.20), `sleep-tab`, `rename-prefill`, `tab-status` and `jira-pane-links` on 0.1.20.
 - macOS (tested). Linux is expected to work and is not tested.
 - Node.js 22.15 or newer, only for `overrides/` and the tests.
 

@@ -127,8 +127,9 @@ export const RENAME_MENU_HUNKS = [
 export const RENAME_TABBAR_HUNKS = [
   {
     name: "import the rename opener",
-    anchor: 'import { View, div, svg, image } from "gpui-kit";',
-    replace: 'import { View, div, svg, image } from "gpui-kit";\nimport { openRename } from "./rename-open.js";',
+    // The end of the line only: Herdr 0.1.21 imports more names from gpui-kit.
+    anchor: 'from "gpui-kit";',
+    replace: 'from "gpui-kit";\nimport { openRename } from "./rename-open.js";',
   },
   {
     name: "a double-click on a tab opens the rename popup",

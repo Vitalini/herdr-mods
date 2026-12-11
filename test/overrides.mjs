@@ -2,7 +2,7 @@
 // Part 1 checks the menu rows helper, the popup and the menu adapter against a fake app, and
 // the move runner (a shell script) against a fake herdr-app CLI.
 // Part 2 runs overrides/apply.mjs in temporary Herdr homes only, built from the installed
-// Herdr (read-only) and from Herdr's source tags v0.1.18 and v0.1.20 (HERDR_SRC, a clone of
+// Herdr (read-only) and from Herdr's source tags v0.1.18, v0.1.20 and v0.1.21 (HERDR_SRC, a clone of
 // herdrdev/herdr-app; skipped when unset). No shipped file is committed.
 
 import assert from "node:assert/strict";
@@ -1611,7 +1611,7 @@ const combos = [[false, false], [true, false], [false, true], [true, true]];
 const sources = [];
 if (existsSync(join(REAL_HOME, "installed.json"))) sources.push(sourceFromInstalled());
 else skipped.push("installed (no Herdr home)");
-for (const tag of ["v0.1.18", "v0.1.20"]) {
+for (const tag of ["v0.1.18", "v0.1.20", "v0.1.21"]) {
   if (!SRC) {
     skipped.push(`${tag} (HERDR_SRC not set)`);
     continue;

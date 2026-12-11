@@ -34,7 +34,7 @@ Before you add them: no mod reaches the network. `move-tab` runs `/bin/sh` with 
 
 ## Watch out
 
-- Built and tested on Herdr 0.1.20 on macOS.
+- Built and tested on Herdr 0.1.20 on macOS; the overrides also build on 0.1.21.
 - The right-click rows and the Sleeping chip are patched copies of Herdr's own menu, tab bar and `main` layout. Run `node overrides/apply.mjs` again after each Herdr upgrade, and after you add or remove `sleep-tab`, `rename-prefill` or `tab-status`.
 - A layout switch closes kept windows, the `reopen-tab` tracker too. Start it again from the palette.
 
